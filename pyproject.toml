@@ -1,0 +1,106 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hypermemory-cli"
+version = "2.3.10"
+description = "Persistent memory graph for AI agents — store, recall, and connect knowledge across conversations."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [
+    { name = "RunStack", email = "hello@runstack.ai" },
+]
+keywords = [
+    "ai",
+    "memory",
+    "agents",
+    "llm",
+    "knowledge-graph",
+    "mcp",
+    "claude",
+    "cursor",
+    "persistent-memory",
+    "hypergraph",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Libraries",
+    "Typing :: Typed",
+]
+dependencies = [
+    "typer>=0.12",
+    "httpx>=0.27",
+    "rich>=13.0",
+    "keyring>=24",
+    "tomli>=2.0; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "respx>=0.21",
+]
+
+[project.urls]
+Homepage = "https://app.hypermemory.io"
+Documentation = "https://docs.hypermemory.io/connect/cli"
+Repository = "https://github.com/hypermemory-ai/hypermemory-cli"
+"Bug Tracker" = "https://github.com/hypermemory-ai/hypermemory-cli/issues"
+
+[project.scripts]
+hm = "hypermemory_cli.main:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["hypermemory_cli"]
+
+# Lint configuration.
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "ASYNC", "PERF", "RUF", "RET", "TRY", "LOG", "G", "ARG", "PLR", "C901"]
+ignore = [
+    "TRY003",   # long exception messages are fine
+    "TRY301",   # allow raise within try
+    "TRY300",   # try-consider-else is a style preference
+    "TRY400",   # logging style is not enforced
+    "RET504",   # unnecessary assignment before return is sometimes clearer
+    "ARG001",   # unused function arguments (common in framework callbacks)
+    "ARG002",   # unused method arguments (common in framework overrides)
+    "RUF006",   # asyncio dangling tasks are intentional fire-and-forget
+    "ASYNC109", # timeout parameters in async functions are fine
+    "G201",     # exc_info logging is intentional
+    "PLR2004",  # magic values in comparisons are acceptable for readability
+    "PLR0913",  # too-many-arguments — typer commands legitimately have many options
+    "PLR0917",  # too-many-positional — same reason: typer options are function parameters
+    "PLR0911",  # too-many-return-statements — style preference, not a real problem
+    "PLR1714",  # repeated-equality-comparison — acceptable for readability
+]
+
+[tool.ruff.lint.flake8-bugbear]
+# typer declares parameters through default values by design.
+extend-immutable-calls = ["typer.Argument", "typer.Option"]
+
+[tool.ruff.lint.pylint]
+max-statements = 60
+max-branches = 12
+
+[tool.ruff.lint.per-file-ignores]
+"hypermemory_cli/main.py" = ["PLR0915", "PLR0912", "C901"]
+"hypermemory_cli/client.py" = ["PLR0915", "PLR0912", "C901"]
+"hypermemory_cli/commands/__init__.py" = ["E402"]
+"cli_tests/*" = ["PLR0915", "C901"]

@@ -1,0 +1,41 @@
+{
+  "id": "hypermemory-cli",
+  "name": "HyperMemory (hm CLI)",
+  "description": "Recalls HyperMemory before every model turn and records every finished turn (timeline entry and token report) by running the hm CLI. Installed by `hm setup openclaw`; `hm uninstall openclaw` removes it.",
+  "activation": {
+    "onStartup": true,
+    "onCapabilities": ["hook"]
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "hmPath": {
+        "type": "string",
+        "description": "Absolute path of the hm executable recorded by hm setup; hm on PATH is used when it is missing."
+      },
+      "stateDir": {
+        "type": "string",
+        "description": "Directory for per-session turn counters (hm's hook-state/openclaw)."
+      },
+      "recallTimeoutMs": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 12000,
+        "description": "Budget for the per-turn `hm recall` call."
+      },
+      "persistTimeoutMs": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 12000,
+        "description": "Budget for each `hm timeline-write` / `hm hm_tokens` call after a turn."
+      },
+      "recallLimit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20,
+        "description": "How many recalled memories are injected."
+      }
+    }
+  }
+}
