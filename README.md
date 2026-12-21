@@ -143,7 +143,7 @@ An ordinary graph would need several separate links for that, and would lose the
 
 ## Technical benefits
 
-| | Benefit | What it gives you |
+| &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Benefit | What it gives you |
 |:---:|---|---|
 | <img src="https://raw.githubusercontent.com/hypermemory-ai/hypermemory-cli/main/assets/icons/search.png" width="44" alt=""> | **Hybrid recall** | Semantic search finds meaning and BM25 keyword search finds exact names and codes, both in parallel. |
 | <img src="https://raw.githubusercontent.com/hypermemory-ai/hypermemory-cli/main/assets/icons/rank.png" width="44" alt=""> | **Ranked, not padded** | Results are fused, re-ranked by a cross-encoder and cut at a relevance floor, so your agent's context is spent on what matters. |
