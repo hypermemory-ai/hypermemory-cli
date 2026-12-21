@@ -2,7 +2,7 @@
 
 Kimi Code CLI (npm @moonshot-ai/kimi-code, command `kimi`) runs command hooks declared as
 `[[hooks]]` tables in `$KIMI_CODE_HOME/config.toml` (default ~/.kimi-code). Research with
-source references: cli/docs/agents/kimi.md. What that means here:
+source references: docs/agents/kimi.md. What that means here:
 
 - UserPromptSubmit is awaited and its stdout `{"message": ...}` is added to the prompt, so the
   hook runs a real recall and injects it with the per-turn protocol and the skill.

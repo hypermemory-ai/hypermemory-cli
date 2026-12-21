@@ -1,4 +1,4 @@
-"""hm setup / uninstall / doctor / hook for Kimi Code CLI (see cli/docs/agents/kimi.md)."""
+"""hm setup / uninstall / doctor / hook for Kimi Code CLI (see docs/agents/kimi.md)."""
 
 # ruff: noqa: F811  (pytest fixtures are imported from setup_env)
 

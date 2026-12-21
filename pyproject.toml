@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "hypermemory-cli"
 version = "2.3.10"
-description = "Persistent memory graph for AI agents — store, recall, and connect knowledge across conversations."
+description = "Persistent memory graph for AI agents: store, recall, and connect knowledge across conversations."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
@@ -62,6 +62,10 @@ Repository = "https://github.com/hypermemory-ai/hypermemory-cli"
 
 [project.scripts]
 hm = "hypermemory_cli.main:main"
+
+# The README loads its images from GitHub, so the source package does not carry them.
+[tool.hatch.build.targets.sdist]
+exclude = ["/assets"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["hypermemory_cli"]

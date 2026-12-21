@@ -1,7 +1,7 @@
 """`hm setup hermes`: HyperMemory as a Hermes Agent memory provider driven by the hm CLI.
 
 Hermes calls a memory provider's prefetch() before every turn and sync_turn() after every
-completed turn (cli/docs/agents/hermes.md has the research and source references). Setup:
+completed turn (docs/agents/hermes.md has the research and source references). Setup:
 
 - writes the provider plugin to $HERMES_HOME/plugins/hypermemory/ (plugin.yaml, the
   provider's __init__.py and cli.py from hypermemory_cli/data/hermes_plugin/, and
