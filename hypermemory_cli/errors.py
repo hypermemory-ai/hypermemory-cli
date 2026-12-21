@@ -1,7 +1,7 @@
 """Typed CLI errors and the stable process exit codes `hm` returns.
 
 The exit codes are part of the CLI's public interface (documented in
-docs/reference.md, "Exit Codes"); agents branch on them, so a value never changes
+README.md, "Exit Codes"); agents branch on them, so a value never changes
 meaning once released.
 """
 
