@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -29,6 +31,10 @@ class Check:
 
 def _shim_target(shim: Path) -> str:
     """What the shim will execute, resolved the same way the shim does."""
+    if os.name == "nt" and shim.suffix == ".py":
+        if not shim.is_file():
+            raise SetupError(f"hook launcher is missing: {shim}")
+        return sys.executable
     text = shim.read_text(encoding="utf-8")
     python = re.search(r"^BAKED_PY=(.+)$", text, re.M)
     package = re.search(r"^BAKED_PKG=(.+)$", text, re.M)
@@ -47,13 +53,15 @@ def _self_test(shim: Path, agent: str) -> str:
     payload = {"session_id": "hm-doctor", "hook_event_name": "SessionStart", "source": "startup"}
     try:
         result = subprocess.run(
-            ["/bin/sh", str(shim), "hook", "session-start", "--agent", agent],
+            [sys.executable if os.name == "nt" else "/bin/sh", str(shim), "hook", "session-start", "--agent", agent],
             input=json.dumps(payload),
             capture_output=True,
             text=True,
             timeout=SELF_TEST_TIMEOUT,
             check=False,
         )
+    except OSError as exc:
+        raise SetupError(f"cannot start hook: {exc}") from exc
     except subprocess.TimeoutExpired as exc:
         raise SetupError(f"hook did not answer within {SELF_TEST_TIMEOUT:g}s") from exc
     if result.returncode != 0:
@@ -110,7 +118,11 @@ def _path_check() -> Check:
     """Agents run the `hm` command by name in their shell."""
     found = shutil.which("hm")
     if found is None:
-        fix = "open a new terminal, or run the installer again: curl -fsSL https://docs.hypermemory.io/install.sh | sh"
+        fix = (
+            "add the Python Scripts directory to PATH and open a new terminal"
+            if os.name == "nt"
+            else "open a new terminal, or run the installer again: curl -fsSL https://docs.hypermemory.io/install.sh | sh"
+        )
         return Check("hm command", "fail", f"hm is not on your PATH; {fix}")
     return Check("hm command", "pass", found)
 

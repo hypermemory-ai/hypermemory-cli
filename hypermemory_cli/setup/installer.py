@@ -183,8 +183,6 @@ def install(agent: str, scope: str, *, cwd: Path, hooks: bool = True, dry_run: b
         return module.install(scope, cwd=cwd, hooks=hooks, dry_run=dry_run)
     report = Report()
     lay = layout(agent, scope, cwd)
-    if hooks and os.name == "nt":
-        raise SetupError("hook installation needs a POSIX shell (/bin/sh); rerun with --no-hooks on Windows")
     cfg = _check_prerequisites(agent, report)
     skill_text = _skill_text(cfg, report, dry_run=dry_run)
 

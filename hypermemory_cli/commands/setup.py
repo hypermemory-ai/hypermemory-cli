@@ -313,6 +313,11 @@ def install(
             param_hint="--update",
         )
     try:
+        if os.name == "nt":
+            raise SetupError(
+                "On Windows, close hm and update it with `py -m pip install --user --upgrade hypermemory-cli` "
+                "(or your original package manager), then rerun `hm setup` for each agent."
+            )
         args = updater.arguments()
         script = updater.fetch()
         typer.echo(f"Updating HyperMemory. You have hm {__version__}.")
@@ -409,6 +414,8 @@ def _remove_hm(*, dry_run: bool) -> bool:
     for name in ("hook-state", "skill-cache"):
         shutil.rmtree(hm_config_dir() / name, ignore_errors=True)
     typer.echo("  removed your sign-in and settings from this computer")
+    if os.name == "nt":
+        raise SetupError(f"the running Windows program must be removed from a new terminal: {removal}")
     search = os.pathsep.join(filter(None, [os.environ.get("PATH"), terminal.search_path()]))
     removed, kept = program.remove_others(search)
     for what in removed:

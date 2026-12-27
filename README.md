@@ -21,7 +21,18 @@
 curl -fsSL https://docs.hypermemory.io/install.sh | sh
 ```
 
-For macOS and Linux; on Windows, run it inside [WSL](https://learn.microsoft.com/windows/wsl/install). It checks the computer, asks before it installs uv when that is missing, installs `hm` with a Python of its own, makes sure every new terminal finds it (it removes older copies of `hm` and adds the folder to your shell's start-up file when needed), signs you in, runs `hm setup` for every agent it finds and checks the result with `hm doctor`. You can [read the script](https://github.com/hypermemory-ai/hypermemory-cli/blob/main/install.sh) first.
+For macOS and Linux. It checks the computer, asks before it installs uv when that is missing, installs `hm` with a Python of its own, makes sure every new terminal finds it, signs you in, runs `hm setup` for every agent it finds and checks the result with `hm doctor`. You can [read the script](https://github.com/hypermemory-ai/hypermemory-cli/blob/main/install.sh) first.
+
+On native Windows, install Python 3.10 or newer and run these commands in PowerShell:
+
+```powershell
+py -m pip install --user hypermemory-cli
+hm login
+hm setup codex claude
+hm doctor
+```
+
+If `hm` is not found, add the Python user Scripts directory reported by pip to your user PATH and open a new terminal. Windows hook support for Codex and Claude is experimental and requires verification with your installed agent. Kimi integration requires WSL; other agent integrations have not been validated on native Windows. To update a pip installation, close `hm`, run `py -m pip install --user --upgrade hypermemory-cli`, and rerun `hm setup` for your agents. To remove the package after `hm uninstall`, run `py -m pip uninstall hypermemory-cli` if instructed.
 
 ```bash
 curl -fsSL https://docs.hypermemory.io/install.sh | sh -s claude codex   # only these agents
@@ -119,7 +130,7 @@ export HYPERMEMORY_API_URL=https://api.hypermemory.io   # optional
 hm recall "recent decisions"
 ```
 
-**Where credentials are stored:** in the OS keyring (macOS Keychain, Windows Credential Locker, Secret Service on Linux) when one is available. Otherwise, or with `HYPERMEMORY_NO_KEYRING=1`, they go to `~/.config/hypermemory/config.json` with mode `0600`. Config files written by earlier releases keep working; their secrets move to the keyring the next time the CLI saves credentials (login or token refresh). `hm config` shows which store is in use.
+**Where credentials are stored:** in the OS keyring (macOS Keychain, Windows Credential Locker, Secret Service on Linux) when one is available. On macOS and Linux, otherwise, or with `HYPERMEMORY_NO_KEYRING=1`, they go to `~/.config/hypermemory/config.json` with mode `0600`. On Windows, if the keyring is unavailable, saving credentials fails unless `HYPERMEMORY_NO_KEYRING=1` is explicitly set; this stores them in plaintext and Windows access depends on the file's ACL, not Unix mode bits. Config files written by earlier releases keep working; their secrets move to the keyring the next time the CLI saves credentials (login or token refresh). `hm config` shows which store is in use.
 
 ## Commands
 
@@ -461,7 +472,7 @@ Exit codes are stable:
 
 ## Configuration
 
-Settings live in `~/.config/hypermemory/config.json` (mode `0600`); secrets live in the OS keyring when one is available (see Authentication). Priority:
+Settings live in `~/.config/hypermemory/config.json` (mode `0600` on Unix); secrets live in the OS keyring when one is available (see Authentication). Priority:
 
 1. `$HYPERMEMORY_API_KEY` / `$HYPERMEMORY_API_URL` environment variables
 2. Stored API key, then stored OAuth tokens

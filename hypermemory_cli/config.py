@@ -163,6 +163,14 @@ def save_config(
         data["credential_store"] = STORE_KEYRING
         _write_private(data)
         return STORE_KEYRING
+    no_keyring = os.environ.get("HYPERMEMORY_NO_KEYRING", "").strip().lower() in ("1", "true", "yes")
+    if os.name == "nt" and any(secrets.values()) and not no_keyring:
+        raise HyperMemoryError(
+            "Windows credential storage is unavailable. Restore the system keyring, or explicitly set "
+            "HYPERMEMORY_NO_KEYRING=1 to store credentials as plaintext in the config file.",
+            exit_code=ExitCode.AUTH,
+            code="credential_store_unavailable",
+        )
     data["credential_store"] = STORE_FILE
     data.update({field: value for field, value in secrets.items() if value})
     _write_private(data)

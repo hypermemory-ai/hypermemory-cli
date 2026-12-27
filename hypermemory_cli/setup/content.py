@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import sys
 from pathlib import Path
@@ -103,6 +104,13 @@ def shim_script() -> str:
     stderr note so the agent is never blocked by a missing CLI.
     """
     import hypermemory_cli
+
+    if os.name == "nt":
+        return (
+            "# HyperMemory Windows hook launcher.\n"
+            "from hypermemory_cli.main import main\n"
+            "main()\n"
+        )
 
     python = shlex.quote(sys.executable)
     package = shlex.quote(str(Path(hypermemory_cli.__file__).resolve().parent))

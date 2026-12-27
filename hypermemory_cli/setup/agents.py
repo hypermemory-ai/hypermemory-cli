@@ -18,6 +18,7 @@ Adding an agent is its module plus one AgentSpec in REGISTRY.
 from __future__ import annotations
 
 import importlib
+import os
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -35,9 +36,8 @@ def _hermes_home() -> Path:
 
 
 def _kimi_home() -> Path:
-    from .kimi import kimi_home
-
-    return kimi_home()
+    configured = os.environ.get("KIMI_CODE_HOME")
+    return Path(configured).expanduser() if configured else Path.home() / ".kimi-code"
 
 
 def _openclaw_home() -> Path:
@@ -73,6 +73,8 @@ class AgentSpec:
 
     def unsupported(self, scope: str, *, hooks: bool) -> str | None:
         """Why this agent cannot be set up with these options, or None when it can."""
+        if os.name == "nt" and self.name == "kimi":
+            return "Kimi integration is not supported on native Windows"
         if scope not in self.scopes:
             only = " or ".join(self.scopes)
             reason = f" ({self.scope_reason})" if self.scope_reason else ""

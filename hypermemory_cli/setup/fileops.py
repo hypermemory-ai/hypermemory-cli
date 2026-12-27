@@ -41,7 +41,7 @@ def atomic_write(path: Path, text: str, *, mode: int | None = None) -> None:
     existing_mode = path.stat().st_mode & 0o777 if path.exists() else None
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
         final_mode = mode if mode is not None else existing_mode
         if final_mode is not None:

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 SKILL_NAME = "hypermemory-cli"
 SKILL_VARIANT = "cli"
 WRITER_AGENT_NAME = "hypermemory-memory-writer"
-SHIM_NAME = "hm-hook.sh"
+SHIM_NAME = "hm-hook.py" if os.name == "nt" else "hm-hook.sh"
 
 
 class SetupError(Exception):
@@ -86,6 +87,8 @@ class Layout:
         return f"{self.agent}:{self.scope}:{self.base}"
 
     def hook_command(self, event: str) -> str:
+        if os.name == "nt":
+            return f'"{Path(sys.executable).as_posix()}" "{self.shim.as_posix()}" hook {event} --agent {self.agent}'
         return f"/bin/sh {self.shim_reference} hook {event} --agent {self.agent}"
 
 
