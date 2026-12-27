@@ -172,7 +172,7 @@ def test_windows_credential_fallback_requires_explicit_opt_in(monkeypatch):
         (["python.exe", "-m", "pip", "uninstall", "--yes", "hypermemory-cli"],
          ["python.exe", "-m", "pip", "install", "--upgrade", "hypermemory-cli"]),
         (["uv.exe", "tool", "uninstall", "hypermemory-cli"],
-         ["uv.exe", "tool", "upgrade", "hypermemory-cli"]),
+         ["uv.exe", "tool", "upgrade", "--no-cache", "hypermemory-cli"]),
         (["pipx.exe", "uninstall", "hypermemory-cli"], ["pipx.exe", "upgrade", "hypermemory-cli"]),
     ],
 )

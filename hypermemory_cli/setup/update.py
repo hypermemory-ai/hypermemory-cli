@@ -48,7 +48,8 @@ def run_windows(args: list[str]) -> str:
     removal = program.how_to_remove(copy)
     command = removal.command
     if command[1:3] == ["tool", "uninstall"]:
-        upgrade = [command[0], "tool", "upgrade", command[3]]
+        # A cached index can report "Nothing to upgrade" immediately after a release.
+        upgrade = [command[0], "tool", "upgrade", "--no-cache", command[3]]
     elif len(command) > 2 and command[1] == "uninstall" and "pipx" in os.path.basename(command[0]).lower():
         upgrade = [command[0], "upgrade", command[-1]]
     elif command[1:4] == ["-m", "pip", "uninstall"]:
