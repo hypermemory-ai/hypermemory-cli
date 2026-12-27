@@ -180,6 +180,8 @@ def env(tmp_path, monkeypatch):
     _fake_agent(bin_dir, "hm", argv_log)  # setup refuses when agents could not run `hm`
     hm_dir = home / ".config" / "hypermemory"
     monkeypatch.setenv("HOME", str(home))
+    if os.name == "nt":
+        monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home / ".claude"))
     monkeypatch.setenv("CODEX_HOME", str(home / ".codex"))
     monkeypatch.setenv("HERMES_HOME", str(home / ".hermes"))

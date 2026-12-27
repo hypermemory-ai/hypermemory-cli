@@ -83,13 +83,14 @@ def memory_keyring(isolated_environment):
 def removals(monkeypatch, tmp_path):
     """`hm uninstall` removes hm itself and cleans shell start-up files: no test may do that to the computer
     it runs on. Records the removals; the start-up files are those of a temporary home."""
-    from hypermemory_cli.setup import program, terminal
+    from hypermemory_cli.setup import program, terminal, windows_lifecycle
 
     calls: list[program.Removal] = []
     running = program.Copy("python", "9.9.9", tmp_path / "hypermemory-cli", editable=False, pip=True)
     monkeypatch.setattr(program, "running", lambda: running)
     monkeypatch.setattr(program, "remove", calls.append)
     monkeypatch.setattr(program, "find_all", lambda _search: [])
+    monkeypatch.setattr(windows_lifecycle, "start", lambda *args, **kwargs: tmp_path / "lifecycle.log")
     monkeypatch.setattr(terminal, "search_path", lambda: None)
     monkeypatch.setattr(terminal, "_startup_files", lambda: [tmp_path / "startup"])
     return calls

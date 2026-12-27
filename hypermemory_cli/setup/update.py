@@ -28,6 +28,32 @@ def arguments() -> list[str]:
     return [name for name in AGENTS if name in recorded] or ["--hm-only"]
 
 
+def run_windows(args: list[str]) -> str:
+    """Upgrade the current installation after its running launcher exits."""
+    from . import program, windows_lifecycle
+
+    copy = program.running()
+    removal = program.how_to_remove(copy)
+    command = removal.command
+    if command[1:3] == ["tool", "uninstall"]:
+        upgrade = [command[0], "tool", "upgrade", command[3]]
+    elif len(command) > 2 and command[1] == "uninstall" and "pipx" in os.path.basename(command[0]).lower():
+        upgrade = [command[0], "upgrade", command[-1]]
+    elif command[1:4] == ["-m", "pip", "uninstall"]:
+        upgrade = [command[0], "-m", "pip", "install", "--upgrade", program.PACKAGE]
+        if copy.user_site:
+            upgrade.append("--user")
+    else:
+        raise SetupError("cannot determine how this hm installation should be upgraded")
+    commands = [upgrade]
+    if args != ["--hm-only"]:
+        hm = shutil.which("hm")
+        if hm is None:
+            raise SetupError("hm is not on PATH; add it before updating its agent integrations")
+        commands.extend([[hm, "setup", *args], [hm, "doctor"]])
+    return str(windows_lifecycle.start(commands, env=removal.env))
+
+
 def fetch() -> str:
     """The current installer."""
     try:

@@ -6,6 +6,7 @@ rendering of organization_memory, and the hooks' organization behaviour. HTTP is
 from __future__ import annotations
 
 import json
+import os
 import stat
 import subprocess
 from pathlib import Path
@@ -116,7 +117,10 @@ def test_project_root_outside_git_is_the_resolved_directory(tmp_path, monkeypatc
     real = tmp_path / "plain"
     real.mkdir()
     link = tmp_path / "link"
-    link.symlink_to(real)
+    try:
+        link.symlink_to(real, target_is_directory=True)
+    except OSError:
+        pytest.skip("creating symlinks is not permitted on this machine")
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
     assert projects.project_root(link) == real.resolve()
 
@@ -141,7 +145,8 @@ def test_bindings_round_trip_in_the_documented_format(tmp_path):
             str(b): {"organization_id": "none", "name": ""},
         },
     }
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name != "nt":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert projects.clear(a) is True
     assert projects.clear(a) is False
     assert list(projects.load_bindings()) == [str(b)]
@@ -162,7 +167,9 @@ def test_bindings_round_trip_in_the_documented_format(tmp_path):
         ('{"version": 1, "projects": {"/p": {"organization_id": "none", "name": "Acme"}}}', 'bound to "none"'),
     ],
 )
-def test_malformed_bindings_file_is_an_error_naming_the_file(document, problem):
+def test_malformed_bindings_file_is_an_error_naming_the_file(document, problem, tmp_path):
+    if os.name == "nt":
+        document = document.replace('"/p"', json.dumps(str(tmp_path / "p")))
     path = projects.bindings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(document)
@@ -497,6 +504,7 @@ def test_prompt_hook_rejects_a_relative_payload_cwd(env, api_mock):
     assert "cwd is not an absolute path" in _context(result)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Kimi integration is not supported on native Windows")
 def test_kimi_prompt_hook_uses_the_binding(env, api_mock):
     _bind(env.tmp.resolve(), "none")
     route = api_mock.post(RECALL_URL).respond(

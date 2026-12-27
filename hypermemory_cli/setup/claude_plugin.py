@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -79,7 +80,7 @@ def _object(value: Any) -> dict[str, Any]:
 
 def _claude(*args: str, cwd: Path | None = None) -> str:
     """Run Claude Code's own command; its message when it refuses."""
-    command = ["claude", *args]
+    command = [(shutil.which("claude") or "claude") if os.name == "nt" else "claude", *args]
     shown = " ".join(command)
     try:
         result = subprocess.run(

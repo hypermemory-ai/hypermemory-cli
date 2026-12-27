@@ -23,7 +23,6 @@ commands would arrive after the main agent's Stop.
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import re
@@ -34,6 +33,9 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+
+if os.name != "nt":
+    import fcntl
 
 from .. import __version__
 from . import api, content, hooks, manifest

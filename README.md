@@ -23,16 +23,13 @@ curl -fsSL https://docs.hypermemory.io/install.sh | sh
 
 For macOS and Linux. It checks the computer, asks before it installs uv when that is missing, installs `hm` with a Python of its own, makes sure every new terminal finds it, signs you in, runs `hm setup` for every agent it finds and checks the result with `hm doctor`. You can [read the script](https://github.com/hypermemory-ai/hypermemory-cli/blob/main/install.sh) first.
 
-On native Windows, install Python 3.10 or newer and run these commands in PowerShell:
+On native Windows, open PowerShell and run:
 
 ```powershell
-py -m pip install --user hypermemory-cli
-hm login
-hm setup codex claude
-hm doctor
+irm https://raw.githubusercontent.com/hypermemory-ai/hypermemory-cli/main/install.ps1 | iex
 ```
 
-If `hm` is not found, add the Python user Scripts directory reported by pip to your user PATH and open a new terminal. Windows hook support for Codex and Claude is experimental and requires verification with your installed agent. Kimi integration requires WSL; other agent integrations have not been validated on native Windows. To update a pip installation, close `hm`, run `py -m pip install --user --upgrade hypermemory-cli`, and rerun `hm setup` for your agents. To remove the package after `hm uninstall`, run `py -m pip uninstall hypermemory-cli` if instructed.
+The installer offers to install uv when needed, then installs HyperMemory with its own supported Python, signs you in, sets up detected agents and runs `hm doctor`. As on macOS, setup asks before replacing existing HyperMemory plugins or MCP connectors. You can [read the installer](https://github.com/hypermemory-ai/hypermemory-cli/blob/main/install.ps1) first. Kimi integration requires WSL; other Windows agent integrations are still being verified. On Windows, `hm install --update` and the final package removal step of `hm uninstall` run in the background after `hm` exits; check the log path printed by the command for completion or errors.
 
 ```bash
 curl -fsSL https://docs.hypermemory.io/install.sh | sh -s claude codex   # only these agents

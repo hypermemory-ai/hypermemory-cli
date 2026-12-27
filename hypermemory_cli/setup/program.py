@@ -22,7 +22,7 @@ TIMEOUT = 120
 
 # Run by the Python a copy of hm uses; fails when that Python does not have our package.
 _DESCRIBE = """
-import importlib.metadata, importlib.util, json, sys
+import importlib.metadata, importlib.util, json, os, site, sys
 package = importlib.metadata.distribution("hypermemory-cli")
 origin = json.loads(package.read_text("direct_url.json") or "{}")
 print(json.dumps({
@@ -30,6 +30,7 @@ print(json.dumps({
     "prefix": sys.prefix,
     "editable": bool(origin.get("dir_info", {}).get("editable")),
     "pip": importlib.util.find_spec("pip") is not None,
+    "user_site": os.path.normcase(os.path.abspath(str(package.locate_file("")))) == os.path.normcase(os.path.abspath(site.getusersitepackages())),
 }))
 """
 
@@ -43,6 +44,7 @@ class Copy:
     prefix: Path
     editable: bool
     pip: bool
+    user_site: bool = False
 
 
 @dataclass
@@ -59,15 +61,24 @@ class Removal:
 def describe(python: str) -> Copy | None:
     """The hypermemory-cli that this Python has, or None."""
     try:
-        result = subprocess.run(
-            [python, "-I", "-c", _DESCRIBE], capture_output=True, text=True, timeout=TIMEOUT, check=False
-        )
+        if os.name == "nt":
+            # -I excludes Python's user site, where `pip install --user` installs hm.
+            # Preserve PYTHONUSERBASE but do not import from the caller's working directory or PYTHONPATH.
+            env = {key: value for key, value in os.environ.items() if key.upper() not in {"PYTHONPATH", "PYTHONHOME"}}
+            result = subprocess.run(
+                [python, "-c", _DESCRIBE], cwd=Path(python).resolve().parent, env=env,
+                capture_output=True, text=True, timeout=TIMEOUT, check=False,
+            )
+        else:
+            result = subprocess.run(
+                [python, "-I", "-c", _DESCRIBE], capture_output=True, text=True, timeout=TIMEOUT, check=False
+            )
         if result.returncode != 0:
             return None
         data = json.loads(result.stdout)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return None
-    return Copy(python, data["version"], Path(data["prefix"]), data["editable"], data["pip"])
+    return Copy(python, data["version"], Path(data["prefix"]), data["editable"], data["pip"], data.get("user_site", False))
 
 
 @dataclass

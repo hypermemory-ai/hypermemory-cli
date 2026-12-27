@@ -4,6 +4,7 @@ and pre-2.1 config files keep working."""
 from __future__ import annotations
 
 import json
+import os
 import stat
 from unittest.mock import patch
 
@@ -41,9 +42,11 @@ def test_keyring_store_keeps_secrets_out_of_the_file(memory_keyring):
     cfg = load_config()
     assert (cfg.api_key, cfg.access_token, cfg.refresh_token, cfg.client_id) == ("hm_k", "at", "rt", "c1")
     assert credential_store() == "keyring"
-    assert _mode(config_module.CONFIG_FILE) == 0o600
+    if os.name != "nt":
+        assert _mode(config_module.CONFIG_FILE) == 0o600
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows requires explicit plaintext opt-in")
 def test_file_fallback_without_a_keyring_backend():
     keyring.set_keyring(fail.Keyring())
     store = save_config(api_key="hm_k", api_url="https://a.io", access_token="at")
@@ -65,6 +68,7 @@ def test_no_keyring_env_forces_the_file(memory_keyring, monkeypatch):
     assert _load_config_file()["api_key"] == "hm_k"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows requires explicit plaintext opt-in")
 def test_keyring_write_failure_falls_back_to_the_file(memory_keyring):
     with patch.object(memory_keyring, "set_password", side_effect=keyring.errors.KeyringError("locked")):
         assert save_config(api_key="hm_k", api_url="https://a.io") == "file"
@@ -154,6 +158,7 @@ def test_clear_tokens_removes_oauth_from_keyring_and_keeps_api_key(memory_keyrin
     assert data["api_url"] == "https://a.io"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows requires explicit plaintext opt-in")
 def test_clear_tokens_on_legacy_file_removes_plaintext_tokens():
     keyring.set_keyring(fail.Keyring())
     config_module.CONFIG_DIR.mkdir(parents=True)

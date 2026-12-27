@@ -106,12 +106,12 @@ def hm_executable() -> Path:
     """Absolute path of the hm command running this setup (the plugin falls back to hm on PATH)."""
     candidates: list[Path] = []
     argv0 = Path(sys.argv[0]) if sys.argv and sys.argv[0] else None
-    if argv0 is not None and argv0.name == "hm":
+    if argv0 is not None and argv0.name.lower() in ("hm", "hm.exe"):
         candidates.append(argv0)
     on_path = shutil.which("hm")
     if on_path:
         candidates.append(Path(on_path))
-    candidates.append(Path(sys.executable).parent / "hm")
+    candidates.append(Path(sys.executable).parent / ("hm.exe" if os.name == "nt" else "hm"))
     for candidate in candidates:
         path = Path(os.path.abspath(candidate))
         if path.is_file() and os.access(path, os.X_OK):
