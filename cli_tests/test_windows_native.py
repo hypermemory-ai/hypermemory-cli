@@ -11,15 +11,20 @@ import types
 from pathlib import Path
 
 import pytest
+import httpx
+import respx
 
-from hypermemory_cli import config
+from cli_tests.conftest import make_runner
+from hypermemory_cli import __version__, config
 from hypermemory_cli.errors import HyperMemoryError
+from hypermemory_cli.main import app
 from hypermemory_cli.setup import (
     agents, claude_plugin, codex_plugin, content, doctor, fileops, installer, manifest, openclaw, paths, program,
     update, windows_lifecycle,
 )
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="native Windows behavior")
+_real_lifecycle_start = windows_lifecycle.start
 
 
 def test_launcher_runs_and_preserves_arguments(tmp_path):
@@ -175,7 +180,7 @@ def test_windows_update_uses_original_package_manager(monkeypatch, remove_comman
     recorded = []
     monkeypatch.setattr(program, "running", lambda: types.SimpleNamespace(user_site=False))
     monkeypatch.setattr(program, "how_to_remove", lambda _: program.Removal(remove_command, {"TEST": "value"}))
-    monkeypatch.setattr(windows_lifecycle, "start", lambda commands, env: recorded.append((commands, env)) or Path("log"))
+    monkeypatch.setattr(windows_lifecycle, "start", lambda commands, env, update: recorded.append((commands, env)) or Path("log"))
     monkeypatch.setattr(update.shutil, "which", lambda name: "hm.exe")
     assert update.run_windows(["codex"]) == "log"
     assert recorded == [([expected, ["hm.exe", "setup", "codex"], ["hm.exe", "doctor"]], {"TEST": "value"})]
@@ -185,15 +190,44 @@ def test_windows_update_preserves_user_site(monkeypatch):
     recorded = []
     monkeypatch.setattr(program, "running", lambda: types.SimpleNamespace(user_site=True))
     monkeypatch.setattr(program, "how_to_remove", lambda _: program.Removal(["python.exe", "-m", "pip", "uninstall"]))
-    monkeypatch.setattr(windows_lifecycle, "start", lambda commands, env: recorded.extend(commands) or Path("log"))
+    monkeypatch.setattr(windows_lifecycle, "start", lambda commands, env, update: recorded.extend(commands) or Path("log"))
     update.run_windows(["--hm-only"])
     assert recorded == [["python.exe", "-m", "pip", "install", "--upgrade", "hypermemory-cli", "--user"]]
+
+
+@pytest.mark.parametrize("latest", [__version__, "999.0.0", None])
+def test_update_prints_immediate_current_version_message(monkeypatch, latest):
+    monkeypatch.setattr(update, "pypi_latest_version", lambda: latest)
+    monkeypatch.setattr(update, "arguments", lambda: ["--hm-only"])
+    monkeypatch.setattr(update, "run_windows", lambda args: "test-log")
+    result = make_runner().invoke(app, ["install", "--update"])
+    assert result.exit_code == 0, result.output
+    assert "Checking for HyperMemory updates..." in result.output
+    assert ("already up to date on PyPI" in result.output) is (latest == __version__)
+
+
+@respx.mock
+def test_update_version_check_handles_success_and_unavailable_index():
+    route = respx.get(update.PYPI_METADATA).mock(return_value=httpx.Response(200, json={"info": {"version": "2.3.12"}}))
+    assert update.pypi_latest_version() == "2.3.12"
+    route.mock(side_effect=httpx.ConnectError("offline"))
+    assert update.pypi_latest_version() is None
 
 
 def test_owned_file_hash_matches_bytes_on_windows(tmp_path):
     path = tmp_path / "owned.txt"
     fileops.atomic_write(path, "line one\nline two\n")
     assert fileops.sha256_file(path) == fileops.sha256_text("line one\nline two\n")
+
+
+def test_interactive_updates_open_a_visible_console(monkeypatch):
+    calls = []
+    monkeypatch.setattr(windows_lifecycle.subprocess, "Popen", lambda args, **kwargs: calls.append((args, kwargs)))
+    _real_lifecycle_start([["uv.exe", "tool", "upgrade", "hypermemory-cli"]], interactive=True, update=True)
+    args, options = calls[0]
+    assert "-NonInteractive" not in args
+    assert options["creationflags"] == subprocess.CREATE_NEW_CONSOLE
+    assert options["stdin"] is None and options["stdout"] is None
 
 
 @pytest.mark.parametrize("exit_code", [0, 7])
@@ -218,12 +252,44 @@ def test_lifecycle_helper_runs_after_parent_exit(tmp_path, exit_code):
     text = ""
     while time.monotonic() < deadline:
         if log.exists():
-            text = log.read_text(encoding="utf-8-sig", errors="replace")
+            try:
+                text = log.read_text(encoding="utf-8-sig", errors="replace")
+            except PermissionError:
+                time.sleep(0.1)
+                continue
             if "completed." in text or "failed:" in text:
                 break
         time.sleep(0.1)
     assert marker.read_text() == "ran"
     assert ("completed." if exit_code == 0 else "failed:") in text
+
+
+@pytest.mark.parametrize(("message", "current"), [("Nothing to upgrade", True), ("Updated hypermemory-cli", False)])
+def test_windows_update_reports_when_already_current(tmp_path, message, current):
+    child = tmp_path / "parent.py"
+    child.write_text(
+        "from hypermemory_cli import config\n"
+        "from hypermemory_cli.setup import windows_lifecycle\n"
+        f"config.CONFIG_DIR = {str(tmp_path / 'config')!r}\n"
+        f"windows_lifecycle.start([[{sys.executable!r}, '-c', {('import sys; print(' + repr(message) + ', file=sys.stderr)')!r}]], update=True)\n",
+        encoding="utf-8",
+    )
+    subprocess.run([sys.executable, str(child)], check=True, timeout=20)
+    log = tmp_path / "config" / "windows-lifecycle.log"
+    deadline = time.monotonic() + 30
+    text = ""
+    while time.monotonic() < deadline:
+        if log.exists():
+            try:
+                text = log.read_text(encoding="utf-8-sig", errors="replace")
+            except PermissionError:
+                time.sleep(0.1)
+                continue
+            if "completed." in text or "failed:" in text:
+                break
+        time.sleep(0.1)
+    assert "operation completed." in text
+    assert ("HyperMemory CLI is already up to date." in text) is current
 
 
 @pytest.mark.parametrize("agent", ["claude", "codex"])

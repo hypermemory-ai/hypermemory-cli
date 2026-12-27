@@ -16,10 +16,22 @@ from . import AGENTS, manifest
 from .paths import SetupError
 
 INSTALLER = "https://docs.hypermemory.io/install.sh"
+PYPI_METADATA = "https://pypi.org/pypi/hypermemory-cli/json"
 TIMEOUT = 30
 # The installer's first and last line. A sign-in page of a network or half a download has not got both.
 FIRST_LINE = "#!/bin/sh"
 LAST_LINE = 'main "$@"'
+
+
+def pypi_latest_version() -> str | None:
+    """Return PyPI's current release when available; the package manager remains authoritative."""
+    try:
+        response = httpx.get(PYPI_METADATA, timeout=5.0)
+        response.raise_for_status()
+        version = response.json().get("info", {}).get("version")
+        return version if isinstance(version, str) and version else None
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return None
 
 
 def arguments() -> list[str]:
@@ -51,7 +63,7 @@ def run_windows(args: list[str]) -> str:
         if hm is None:
             raise SetupError("hm is not on PATH; add it before updating its agent integrations")
         commands.extend([[hm, "setup", *args], [hm, "doctor"]])
-    return str(windows_lifecycle.start(commands, env=removal.env))
+    return str(windows_lifecycle.start(commands, env=removal.env, update=True))
 
 
 def fetch() -> str:

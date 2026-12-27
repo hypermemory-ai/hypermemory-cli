@@ -29,7 +29,7 @@ On native Windows, open PowerShell and run:
 irm https://raw.githubusercontent.com/hypermemory-ai/hypermemory-cli/main/install.ps1 | iex
 ```
 
-The installer offers to install uv when needed, then installs HyperMemory with its own supported Python, signs you in, sets up detected agents and runs `hm doctor`. As on macOS, setup asks before replacing existing HyperMemory plugins or MCP connectors. You can [read the installer](https://github.com/hypermemory-ai/hypermemory-cli/blob/main/install.ps1) first. Kimi integration requires WSL; other Windows agent integrations are still being verified. On Windows, `hm install --update` and the final package removal step of `hm uninstall` run in the background after `hm` exits; check the log path printed by the command for completion or errors.
+The installer offers to install uv when needed, then installs HyperMemory with its own supported Python, signs you in, sets up detected agents and runs `hm doctor`. As on macOS, setup asks before replacing existing HyperMemory plugins or MCP connectors. You can [read the installer](https://github.com/hypermemory-ai/hypermemory-cli/blob/main/install.ps1) first. Kimi integration requires WSL; other Windows agent integrations are still being verified. On Windows, `hm install --update` reports when the installed version is current and opens a progress window for the remaining checks. Updates and the final package removal step of `hm uninstall` run after `hm` exits; the command also prints a log path for the result.
 
 ```bash
 curl -fsSL https://docs.hypermemory.io/install.sh | sh -s claude codex   # only these agents

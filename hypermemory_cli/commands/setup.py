@@ -314,8 +314,15 @@ def install(
         )
     try:
         if os.name == "nt":
+            typer.echo("Checking for HyperMemory updates...")
+            latest = updater.pypi_latest_version()
+            if latest == __version__:
+                typer.echo(f"HyperMemory CLI {__version__} is already up to date on PyPI.")
             log = updater.run_windows(updater.arguments())
-            typer.echo(f"Update started; it will run after hm exits. Check {log} for the result.")
+            if sys.stdin.isatty() and sys.stdout.isatty():
+                typer.echo(f"Update starting in a separate window. The result is also saved to {log}.")
+            else:
+                typer.echo(f"Update started in the background. Check {log} for progress and the result.")
             return
         args = updater.arguments()
         script = updater.fetch()
