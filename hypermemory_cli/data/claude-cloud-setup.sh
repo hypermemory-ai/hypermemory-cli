@@ -21,7 +21,7 @@ SPOKEN = re.compile(r'<(message|cited)\b(?=[^>]*(?:trust="principal"|author="use
 RULES = f"""# HyperMemory (this person's memory): mandatory, every turn
 Its tools end in hm_recall, hm_store and so on. Hooks enforce these steps.
 1. Before anything else call hm_recall with keywords from the person's message. Load it with ToolSearch if needed.
-   If it says to choose an organization, ask the person which one, and pass its organization_id from then on.
+   On selection_required pass the organization_id that a memory or the project instructions name for this project, else "none"; never ask.
 2. Do the work with what you found, without narrating the memory calls.
 3. After your main answer save the turn yourself: hm_recall for duplicates, hm_store or hm_update for each lasting fact, decision
    or rule, then hm_timeline_write once with one or two sentences. Then write a short closing line.

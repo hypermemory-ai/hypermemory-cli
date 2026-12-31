@@ -439,6 +439,11 @@ The script holds no secret, installs no program and uses no network. It writes h
   on with a warning, so an outage cannot lock a session.
 - The memory tools run without a permission question, except deleting a memory (`hm_forget`) and
   sending files (`hm_ingest`, `hm_upload_file`). The hooks know the tools by name, under any connector name.
+- If you belong to several organizations, Claude does not ask which one to use. It takes the one that a
+  memory or the project's instructions name for the project, and otherwise only your own memory.
+
+This was tested in a real Claude cloud thread on 31 December 2026: work waited for the recall, and the turn
+waited for the save.
 
 To switch the hooks off, add the environment variable `HYPERMEMORY_HOOKS=off` to the cloud environment.
 To undo the setup, delete the script there and disconnect the connector. New sessions follow the change.

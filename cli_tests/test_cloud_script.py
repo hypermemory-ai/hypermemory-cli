@@ -110,6 +110,15 @@ def test_installing_twice_keeps_what_was_there(tmp_path):
     assert [(claude / name).read_text() for name in ("settings.json", "CLAUDE.md")] == first
 
 
+def test_the_rules_never_ask_which_organization(cloud):
+    """Someone in several organizations would otherwise be asked again in every new cloud thread."""
+    rules = (cloud.home / ".claude/CLAUDE.md").read_text()
+    line = next(text for text in rules.splitlines() if "selection_required" in text)
+    assert "organization_id" in line
+    assert line.endswith('else "none"; never ask.')
+    assert "ask the person which" not in rules
+
+
 def test_a_broken_settings_file_is_left_alone_and_the_session_still_starts(tmp_path):
     (tmp_path / ".claude").mkdir()
     (tmp_path / ".claude/settings.json").write_text("{broken")
