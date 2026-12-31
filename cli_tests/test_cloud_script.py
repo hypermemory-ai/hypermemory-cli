@@ -18,6 +18,7 @@ SCRIPT = resources.files("hypermemory_cli") / "data" / "claude-cloud-setup.sh"
 LINK = "https://claude.ai/customize/connectors"
 RECALL = "mcp__claude_ai_Any_Name__hm_recall"
 STORE = "mcp__HyperMemory__hm_store"
+SEND = "mcp__claude-code-remote__send_message"
 
 
 class Cloud:
@@ -110,13 +111,11 @@ def test_installing_twice_keeps_what_was_there(tmp_path):
     assert [(claude / name).read_text() for name in ("settings.json", "CLAUDE.md")] == first
 
 
-def test_the_rules_never_ask_which_organization(cloud):
-    """Someone in several organizations would otherwise be asked again in every new cloud thread."""
+def test_the_rules_look_the_organization_up_before_asking(cloud):
     rules = (cloud.home / ".claude/CLAUDE.md").read_text()
     line = next(text for text in rules.splitlines() if "selection_required" in text)
-    assert "organization_id" in line
-    assert line.endswith('else "none"; never ask.')
-    assert "ask the person which" not in rules
+    assert line.index("If a memory names one") < line.index("ask the person once")
+    assert "save the answer under this project's name" in line
 
 
 def test_a_broken_settings_file_is_left_alone_and_the_session_still_starts(tmp_path):
@@ -313,6 +312,61 @@ def test_saves_that_fail_twice_are_told_and_end_the_turn(cloud):
     cloud.fails(STORE)
     assert "tell the person" in cloud.stop()
     assert cloud.stop("Fixed, but HyperMemory did not save it.") == ""
+
+
+def test_telling_the_person_through_a_messaging_tool_ends_the_turn(cloud):
+    """Threads in a project speak through a tool, so their last message does not show what was said."""
+    cloud.says("Fix it")
+    cloud.fails(RECALL)
+    cloud.fails(RECALL)
+    assert cloud.decision(SEND, tool_input={"message": "I am looking into it"}) == ""
+    assert cloud.stop("Done.") != ""
+    assert cloud.decision(SEND, tool_input={"message": "HyperMemory is not answering."}) == ""
+    assert cloud.stop("Done.") == ""
+    assert "warning" in cloud.says("Go on")
+    assert cloud.stop("Done.") != ""  # what was told in the turn before does not count for this one
+
+
+def test_telling_about_a_failed_save_through_a_tool_ends_the_turn(cloud):
+    cloud.says("Fix it")
+    cloud.works(RECALL)
+    cloud.fails(STORE)
+    cloud.fails(STORE)
+    cloud.decision(SEND, tool_input={"message": "Fixed, but HyperMemory did not save it."})
+    assert cloud.stop("Done.") == ""
+
+
+def test_a_missing_connector_told_through_a_tool_does_not_lock_the_session(cloud):
+    cloud.says("Fix it")
+    cloud.decision(SEND, tool_input={"message": f"The HyperMemory connector is not connected: {LINK}"})
+    assert cloud.stop("Done.") == ""
+    assert "warning" in cloud.says("Go on")
+    assert cloud.decision("Bash") == ""
+
+
+def test_mentioning_hypermemory_does_not_replace_the_save(cloud):
+    cloud.says("Fix it")
+    cloud.works(RECALL)
+    cloud.decision(SEND, tool_input={"message": "HyperMemory had the answer."})
+    assert "hm_store" in cloud.stop()
+
+
+# -- which organization ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("wrap", [lambda text: text, lambda text: [{"type": "text", "text": text}]])
+def test_an_open_organization_choice_starts_the_lookup(cloud, wrap):
+    cloud.says("Fix it")
+
+    def told(tool: str, status: str) -> str:
+        answer = wrap(json.dumps({"results": [], "organization_memory": {"status": status}}))
+        out = cloud.hook("PostToolUse", tool_name=tool, tool_input={}, tool_response=answer)
+        return out.get("hookSpecificOutput", {}).get("additionalContext", "")
+
+    assert "ask the person once" in told(RECALL, "selection_required")
+    assert cloud.decision("Bash") == ""  # the recall itself worked
+    assert told(RECALL, "included") == told(RECALL, "excluded") == ""
+    assert told(STORE, "selection_required") == ""
 
 
 def test_the_turn_is_held_three_times_at_most(cloud):

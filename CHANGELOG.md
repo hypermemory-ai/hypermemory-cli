@@ -10,8 +10,8 @@
 - The setup script's hooks let Claude use other tools only after it searched your memory, and end its turn
   only after it saved. `HYPERMEMORY_HOOKS=off` on the cloud environment switches them off.
   Tested in a real Claude cloud thread.
-- In the cloud Claude does not ask which of your organizations to use: it takes the one that a memory or the
-  project's instructions name, and otherwise only your own memory.
+- If you belong to several organizations, Claude's cloud sessions look in your memory for the one the project
+  uses, and ask once when no memory names it.
 - `hm doctor` runs the prompt hook on messages as Claude projects deliver them, and shows whether the cloud
   is set up.
 
