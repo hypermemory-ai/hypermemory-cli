@@ -114,10 +114,18 @@ def cloud(tmp_path, request) -> Cloud:
 
 def test_what_a_person_approves_is_short_and_plain():
     lines = cloud_setup.setup_lines()
-    assert len(lines.splitlines()) <= 5 and len(lines) < 1000
+    assert len(lines.splitlines()) <= 7 and len(lines) < 1000
     assert lines.isascii() and "```" not in lines
-    script = cloud_setup.script().splitlines()
-    assert len(script) <= 110 and max(map(len, script)) <= 200 and cloud_setup.script().isascii()
+    assert max(len(line.encode()) for line in lines.splitlines()) <= 120
+
+
+@pytest.mark.parametrize("make", [cloud_setup.setup_lines, cloud_setup.script])
+def test_claude_accepts_it_as_a_setup_script(make):
+    """Claude's environment tool refuses a longer script or line, and then nobody gets a card to approve."""
+    text = make()
+    assert len(text.splitlines()) <= cloud_setup.MOST_LINES
+    assert max(len(line.encode()) for line in text.splitlines()) <= cloud_setup.MOST_BYTES_A_LINE
+    assert text.isascii()
 
 
 def test_only_this_package_is_fetched_and_only_as_a_wheel(tmp_path):
@@ -136,19 +144,25 @@ def test_installing_twice_keeps_what_was_there(tmp_path):
     (claude / "CLAUDE.md").write_text("My rules")
     machine = Cloud(tmp_path)
     machine.setup()
-    names = ("settings.json", "CLAUDE.md", "hypermemory-cloud.py")
-    first = [machine.text(name) for name in names]
+
+    def installed() -> list[str]:
+        """The three files. `hm cloud setup --print` leaves the comments of the hooks file out."""
+        code = [line for line in machine.text("hypermemory-cloud.py").splitlines() if not line.startswith("#")]
+        return [machine.text("settings.json"), machine.text("CLAUDE.md"), "\n".join(code)]
+
+    first = installed()
     # Either way of installing it replaces the other, in any order.
     for text in (None, cloud_setup.script().replace("; exit 0", ""), None):
         assert "the rest of the script" in machine.setup(text).stdout
-        assert [machine.text(name) for name in names] == first
+        assert installed() == first
     settings = json.loads(first[0])
     assert settings["model"] == "x"
     assert settings["hooks"]["Stop"][0] == mine
     assert len(settings["hooks"]["Stop"]) == 2
     assert first[1].startswith("My rules\n")
     assert first[1].count("mandatory, every turn") == 1
-    assert {path.name for path in claude.iterdir()} == set(names)  # nothing half-written is left
+    # Nothing half-written is left.
+    assert {path.name for path in claude.iterdir()} == {"settings.json", "CLAUDE.md", "hypermemory-cloud.py"}
 
 
 def _no_uv(machine: Cloud) -> None:
@@ -189,7 +203,7 @@ def test_a_failure_is_told_and_goes_away_once_it_works(tmp_path, breaks):
     (machine.bin / "python3").unlink(missing_ok=True)
     machine.command("uv", UV)
     settings.unlink(missing_ok=True)
-    command = next(line for line in machine.text("CLAUDE.md").splitlines() if line.startswith("d="))
+    command = machine.text("CLAUDE.md").split("with this command:\n")[1].split("<!--")[0]
     subprocess.run(["/bin/bash", "-c", command], env=machine.env, check=True, capture_output=True, timeout=60)
     assert NOTE not in machine.text("CLAUDE.md") and "mandatory, every turn" in machine.text("CLAUDE.md")
     assert json.loads(settings.read_text())["hooks"]["Stop"]

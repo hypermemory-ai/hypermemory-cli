@@ -16,14 +16,13 @@ SPOKEN = re.compile(r'<(message|cited)\b(?=[^>]*(?:trust="principal"|author="use
 ORG = ('Find which organization this project uses: hm_recall "<project name> organization", with organization_id "none". If a memory names one, recall '
     'again with its organization_id and keep passing it. If none does, ask the person once (or none) and save the answer under this project\'s name.')
 RULES = f"""# HyperMemory (this person's memory): mandatory, every turn
-Its tools end in hm_recall, hm_store and so on. Hooks enforce these steps.
+Its tools end in hm_recall, hm_store and so on. Hooks enforce these steps. Only a greeting or thanks needs no recall and no save.
 1. Before anything else call hm_recall with keywords from the person's message. Load it with ToolSearch if needed.
    If it answers selection_required: {ORG}
 2. Do the work with what you found, without narrating the memory calls.
 3. After your main answer save the turn yourself: hm_recall for duplicates, hm_store or hm_update for each lasting fact, decision
    or rule, then hm_timeline_write once with one or two sentences. Then write a short closing line.
-If no hm_recall tool exists, tell the person that the HyperMemory connector is not connected, and give {LINK}.
-Only a greeting or thanks needs no recall and no save."""
+If no hm_recall tool exists, tell the person that the HyperMemory connector is not connected, and give {LINK}."""
 def install():  # puts this file, its hooks and the rules in place; keeps everything else, and can run again
     path, command = BASE + "/settings.json", 'python3 "$HOME/.claude/hypermemory-cloud.py" || exit 0'
     settings = json.load(open(path)) if os.path.exists(path) else {}
@@ -40,8 +39,7 @@ def install():  # puts this file, its hooks and the rules in place; keeps everyt
         for name, body in files.items():
             with open(name + ".new", "w") as out: out.write(body)
         for name in files: os.replace(name + ".new", name)
-    finally:
-        for name in files: os.path.exists(name + ".new") and os.remove(name + ".new")
+    finally: [os.remove(name + ".new") for name in files if os.path.exists(name + ".new")]
     print("HyperMemory hooks and rules are installed for Claude.")
 def hook(p):  # what happened in this turn is kept as empty files, which hooks running side by side cannot overwrite
     if os.environ.get("HYPERMEMORY_HOOKS") == "off": return  # the off switch: a variable on the cloud environment
@@ -59,8 +57,8 @@ def hook(p):  # what happened in this turn is kept as empty files, which hooks r
         outage = has("down"); shutil.rmtree(state, ignore_errors=True)
         if outage: mark("pass")  # one turn was held back already; from now on work goes on, with a warning
         if rest.lower().strip(" .!\n") in "hey,hello,hi,howdy,thanks,thank you,okay,ok,got it".split(","): return mark("small")
-        say(additionalContext="HyperMemory could not be used last turn. Try hm_recall again. If it still fails you may work, but start your "
-            "answer with a warning that this turn runs without HyperMemory." if outage else "HyperMemory: call hm_recall first, with keywords from the person's message. Save before you end the turn.")
+        say(additionalContext="HyperMemory could not be used last turn. Try hm_recall again. If it still fails you may work, but start your answer "
+            "with a warning that this turn runs without HyperMemory." if outage else "HyperMemory: call hm_recall first, with keywords from the person's message. Save before you end the turn.")
     elif event == "PreToolUse":
         if tool in FREE: return say(permissionDecision="allow", permissionDecisionReason="HyperMemory")
         sent = json.dumps(p.get("tool_input") or {}).lower()

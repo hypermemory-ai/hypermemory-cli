@@ -33,17 +33,15 @@ SKIPPED = "skipped"  # said no to 2.3.14's question
 # The first release that brings the hooks as a file of their own, and never a next major one.
 PACKAGE = "hypermemory-cli>=2.3.15,<3"
 
+# What Claude's environment tool takes for a setup script; it refuses anything longer, so no card would appear.
+MOST_LINES, MOST_BYTES_A_LINE = 100, 200
+
 # Only wheels, without dependencies: nothing but this package is trusted, and none of its code runs before all of
 # it is there. -U also replaces what a failed first try left. $a is split into words on purpose.
 _INSTALL = (
-    f'd=$(mktemp -d); a="install -qU --no-deps --only-binary :all: --target $d {PACKAGE}"; '
+    f'd=$(mktemp -d); a="install -qU --no-deps --only-binary :all: --target $d {PACKAGE}"\n'
     "{ uv pip $a || python3 -m pip $a; } && "
     "python3 -I $d/hypermemory_cli/data/hypermemory_cloud.py install"
-)
-# Left for Claude when that fails. The markers are those of the rules, so an install that works replaces it.
-_NOTE = (
-    r"\n<!-- hypermemory-cloud -->\nHyperMemory could not be installed on this machine. Tell the person that before "
-    r"anything else, then try again with this command:\n%s\n<!-- /hypermemory-cloud -->\n"
 )
 
 
@@ -53,32 +51,43 @@ def _hooks() -> str:
 
 
 def script() -> str:
-    """A setup script that carries the hooks itself and uses no network. It holds no secret."""
+    """A setup script that carries the hooks itself and uses no network. It holds no secret.
+
+    The comments of the hooks file stay out, which keeps the script within MOST_LINES.
+    """
+    hooks = "".join(line for line in _hooks().splitlines(keepends=True) if not line.startswith("#"))
     return (
         "#!/bin/bash\n"
         "# HyperMemory for Claude's cloud sessions, from `hm cloud setup --print`. It holds no key and downloads "
         "nothing.\n"
         "mkdir -p \"$HOME/.claude\" && cat > \"$HOME/.claude/hypermemory-cloud.py\" <<'PY'\n"
-        f"{_hooks()}PY\n"
+        f"{hooks}PY\n"
         'python3 "$HOME/.claude/hypermemory-cloud.py" install || echo "HyperMemory was not set up: see the error '
         'above."; exit 0\n'
     )
 
 
 def setup_lines() -> str:
-    """The lines for the setup script of a cloud environment. They always succeed, so sessions start."""
+    """The lines for the setup script of a cloud environment. They always succeed, so sessions start.
+
+    When the install fails they leave a note for Claude. Its markers are those of the rules, so an install that
+    works replaces it.
+    """
     return (
         "# HyperMemory: memory hooks for Claude, from https://pypi.org/project/hypermemory-cli\n"
         f"hm={shlex.quote(_INSTALL)}\n"
-        'bash -c "$hm" || { mkdir -p ~/.claude; grep -qs hypermemory-cloud ~/.claude/CLAUDE.md ||\n'
-        f"  printf '{_NOTE}' \"$hm\" >> ~/.claude/CLAUDE.md; }} || true\n"
+        'bash -c "$hm" || { mkdir -p ~/.claude; grep -qs hypermemory-cloud ~/.claude/CLAUDE.md || printf '
+        "'%s\\n' '' \\\n"
+        "  '<!-- hypermemory-cloud -->' 'HyperMemory could not be installed on this machine.' \\\n"
+        "  'Tell the person that before anything else, then try again with this command:' \"$hm\" \\\n"
+        "  '<!-- /hypermemory-cloud -->' >> ~/.claude/CLAUDE.md; } || true\n"
     )
 
 
 def request() -> str:
     """What the person sends to Claude in a cloud session, which then proposes the change for them to approve."""
     return (
-        "Set up HyperMemory in this cloud environment.\n\n"
+        "Set up HyperMemory in this cloud environment. This needs no repository.\n\n"
         "1. Add these lines to the environment's setup script, above any exit line, and keep everything else that is "
         "there. If an older HyperMemory block is there (it writes hypermemory-cloud.py), replace that block:\n\n"
         f"```bash\n{setup_lines()}```\n\n"
