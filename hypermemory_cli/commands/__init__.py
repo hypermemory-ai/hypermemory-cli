@@ -193,6 +193,7 @@ __all__ = [
 # Register command modules (must come after app definition)
 from . import admin as admin
 from . import auth as auth
+from . import cloud as cloud
 from . import org as org
 from . import recall as recall
 from . import setup as setup

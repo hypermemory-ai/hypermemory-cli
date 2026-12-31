@@ -16,7 +16,7 @@ DOCS = "https://docs.hypermemory.io/connect/cli"
 
 # Every command a person can run, in the order the help page shows them.
 GROUPS: dict[str, tuple[str, ...]] = {
-    "Set up": ("setup", "install", "doctor", "login", "logout", "org", "config", "uninstall"),
+    "Set up": ("setup", "cloud", "install", "doctor", "login", "logout", "org", "config", "uninstall"),
     "Look at your memory": ("recall", "nodes", "find", "relationships", "overview", "timeline", "orphans"),
     "Change your memory": ("store", "update", "relate", "forget", "ingest", "timeline-write"),
     "Files and backup": ("upload", "files", "tabular", "export"),
@@ -27,6 +27,7 @@ PANEL = {name: title for title, names in GROUPS.items() for name in names}
 
 EPILOG = f"""[bold]Start here[/bold]
   hm setup all               set up HyperMemory in every agent on this computer
+  hm cloud setup             use HyperMemory in Claude's cloud sessions too
   hm doctor                  check that everything works
   hm install --update        get the latest version
   hm uninstall               remove everything; your memories stay in your account

@@ -8,15 +8,19 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from . import codex_hooks, manifest
+from . import cloud, codex_hooks, manifest
 from .paths import SetupError
 
 _CLAUDE = [
     "Quit Claude completely and open it again. Then start a new conversation: older ones do not have HyperMemory.",
     "There is nothing to approve. Claude may already run the memory commands without asking you.",
-    "You will not see HyperMemory under Connectors or Plugins. It works in the background in Claude Code, which is "
-    "the Code tab of the Claude app and `claude` in the terminal. Claude's normal chats cannot use it.",
+    "HyperMemory works in the background in Claude Code on this computer, which is the Code tab of the Claude app and "
+    "`claude` in the terminal. You will not see this setup under Connectors or Plugins.",
 ]
+_CLOUD = {
+    None: "Claude's cloud sessions do not have HyperMemory yet. To add it, run `hm cloud setup`.",
+    cloud.CHANGED: "The setup script for Claude's cloud sessions has changed. Paste the new one: `hm cloud setup`.",
+}
 _CODEX_RESTART = "Quit the ChatGPT app completely and open it again. Then start a new Codex conversation."
 _CODEX_APPROVE = (
     "Approve HyperMemory once: open Settings > Hooks in the ChatGPT app and approve the three hooks whose names start "
@@ -35,6 +39,9 @@ def _claude(entries: list[dict[str, Any]]) -> list[str]:
     steps = list(_CLAUDE)
     if any(entry["scope"] == "project" for entry in entries):
         steps.insert(1, "Claude asks once whether you trust the project's hooks. Say yes.")
+    # A person who said no was told about the command then.
+    if any(entry["scope"] == "user" for entry in entries) and cloud.status() in _CLOUD:
+        steps.append(_CLOUD[cloud.status()])
     return steps
 
 

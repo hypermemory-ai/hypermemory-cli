@@ -718,6 +718,21 @@ def test_shim_falls_back_to_hm_on_path_and_fails_open_without_it(env, api_mock):
     )
     assert completed.returncode == 0
     assert "hypermemory-cli not found" in completed.stderr
+    assert completed.stdout == ""
+    # The prompt hook also tells the agent, which tells the person: nobody reads a hook's stderr.
+    for agent, event in (("claude", "session-start"), ("codex", "user-prompt-submit"), ("kimi", "user-prompt-submit")):
+        completed = subprocess.run(
+            ["/bin/sh", str(broken), "hook", event, "--agent", agent],
+            input="{}",
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env={"PATH": "/usr/bin:/bin", "HOME": str(env.home)},
+            check=True,
+        )
+        output = json.loads(completed.stdout)
+        said = output["message"] if agent == "kimi" else output["hookSpecificOutput"]["additionalContext"]
+        assert "its hm command is missing" in said and "install.sh" in said
 
 
 def test_turn_counters_of_idle_sessions_are_pruned(env):

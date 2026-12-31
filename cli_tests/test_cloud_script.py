@@ -166,11 +166,11 @@ def test_names_that_only_look_allowed_are_held(cloud):
         assert cloud.decision(tool) == "deny"
 
 
-def test_memory_tools_run_without_a_question_except_those_that_send_files(cloud):
+def test_memory_tools_run_without_a_question_except_deleting_and_sending_files(cloud):
     cloud.says("Fix it")
-    for name in ("hm_recall", "hm_store", "hm_timeline_write", "hm_forget"):
+    for name in ("hm_recall", "hm_store", "hm_timeline_write"):
         assert cloud.decision(f"mcp__any-server__{name}") == "allow"
-    for name in ("hm_ingest", "hm_upload_file"):
+    for name in ("hm_forget", "hm_ingest", "hm_upload_file"):
         assert cloud.decision(f"mcp__any-server__{name}") == ""
 
 
@@ -311,6 +311,15 @@ def test_the_turn_is_held_three_times_at_most(cloud):
     assert [bool(cloud.stop()) for _ in range(4)] == [True, True, True, False]
     cloud.says("Go on")
     assert cloud.decision("Bash") == ""
+
+
+def test_the_off_switch_turns_every_hook_off(cloud):
+    cloud.env["HYPERMEMORY_HOOKS"] = "off"
+    assert cloud.says("Fix it") == ""
+    assert cloud.decision("Bash") == ""
+    assert cloud.stop() == ""
+    cloud.env["HYPERMEMORY_HOOKS"] = "on"
+    assert cloud.decision("Bash") == "deny"
 
 
 # -- a broken hook never blocks Claude ----------------------------------------------

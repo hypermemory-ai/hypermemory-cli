@@ -407,7 +407,7 @@ def _remove_hm(*, dry_run: bool) -> bool:
     False when another copy could not be removed. Once the program is gone only plain output works:
     its libraries load parts of themselves when they are first needed, and those are gone too.
     """
-    from ..setup import program, terminal
+    from ..setup import cloud, program, terminal
 
     typer.echo(f"== hm{' [dry run]' if dry_run else ''}")
     removal = program.how_to_remove(program.running())
@@ -417,9 +417,15 @@ def _remove_hm(*, dry_run: bool) -> bool:
         return True
     if not config.forget():
         raise SetupError("your sign-in could not be removed from the system keyring; unlock it and run this again")
+    in_the_cloud = cloud.forget()
     for name in ("hook-state", "skill-cache"):
         shutil.rmtree(hm_config_dir() / name, ignore_errors=True)
     typer.echo("  removed your sign-in and settings from this computer")
+    if in_the_cloud:
+        typer.echo(
+            "  note: Claude's cloud sessions keep HyperMemory. To end that, disconnect it at "
+            f"{cloud.CONNECTORS_PAGE} and delete its script from your cloud environment at {cloud.ENVIRONMENTS_PAGE}."
+        )
     if os.name == "nt":
         from ..setup import windows_lifecycle
 

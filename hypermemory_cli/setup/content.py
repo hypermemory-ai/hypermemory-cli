@@ -100,8 +100,9 @@ def shim_script() -> str:
     The interpreter path is baked in (like graft's BAKED path) so an upgrade of
     hypermemory-cli inside the same environment (pip, pipx, uv tool) changes hook
     behavior without rewriting any agent config. When that environment is gone
-    the shim falls back to `hm` on PATH, and without either it exits 0 with one
-    stderr note so the agent is never blocked by a missing CLI.
+    the shim falls back to `hm` on PATH. Without either it exits 0, so the agent is
+    never blocked by a missing CLI, and tells the agent, which tells the person:
+    a note on stderr is something neither of them sees.
     """
     import hypermemory_cli
 
@@ -127,6 +128,18 @@ if [ -n "$HM_BIN" ]; then
   exec "$HM_BIN" "$@"
 fi
 echo "HyperMemory hook skipped: hypermemory-cli not found ($BAKED_PY missing, no hm on PATH)" >&2
+NOTE="HyperMemory is not working: its hm command is missing on this computer, so nothing is searched or saved. \
+Tell the user this first. To repair it: curl -fsSL https://docs.hypermemory.io/install.sh | sh"
+case "$2" in
+  session-start) EVENT=SessionStart ;;
+  user-prompt-submit) EVENT=UserPromptSubmit ;;
+  *) exit 0 ;;
+esac
+if [ "$4" = kimi ]; then
+  printf '{{"message": "%s"}}\n' "$NOTE"
+else
+  printf '{{"hookSpecificOutput": {{"hookEventName": "%s", "additionalContext": "%s"}}}}\n' "$EVENT" "$NOTE"
+fi
 exit 0
 """
 
@@ -194,6 +207,8 @@ def claude_block() -> str:
 HyperMemory is this user's persistent memory graph. Reach it only through the `hm` command in the
 shell: output is JSON on stdout, errors on stderr. Hooks installed by `hm setup` inject these rules
 and recall results into every prompt.
+Tools of a HyperMemory connector on the user's Claude account can be listed too. Do not use them here:
+they reach the same memory a second time.
 
 On every substantive message:
 
@@ -702,6 +717,13 @@ def unsaved_turns(problems: list[str]) -> str:
         "`hm login`, allow the `hm` commands, install the CLI), tell them in one line."
     )
 
+
+UNWORDED_TURN = (
+    "HyperMemory: this prompt does not hold the person's own words, so the hook could not search memory for them. "
+    'Before any other work run `hm recall "keywords"` yourself, with keywords from the person\'s message or from the '
+    "task you were given. A recall below, if there is one, used the newest message found in this conversation. "
+    "Save this turn like any other."
+)
 
 LIGHTWEIGHT_TURN = (
     "HyperMemory turn (lightweight greeting or acknowledgement): no recall and no memory write are needed."

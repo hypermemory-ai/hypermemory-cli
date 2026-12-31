@@ -9,8 +9,8 @@ BASE, LINK = os.path.expanduser("~/.claude"), "https://claude.ai/customize/conne
 # The connector can have any name, so tools are known by what follows it. This is the only such pattern.
 TOOL = re.compile(r"mcp__.+__(hm_[a-z_]+)$")
 SAVES = set("hm_store hm_update hm_forget hm_add_relationships hm_timeline_write hm_ingest hm_upload_file".split())
-# Run without a permission question. The two tools that send whole files keep Claude's normal question.
-FREE = SAVES - {"hm_ingest", "hm_upload_file"} | set(
+# Run without a permission question. Deleting a memory and sending whole files keep Claude's normal question.
+FREE = SAVES - {"hm_forget", "hm_ingest", "hm_upload_file"} | set(
     "hm_recall hm_get_overview hm_get_nodes hm_find_related hm_get_chat_context hm_list_orphans hm_list_files hm_timeline hm_skill hm_tabular hm_tokens".split())
 # Never held back: finding tools, and reaching the person.
 OPEN = re.compile(r"(ToolSearch|WaitForMcpServers|AskUserQuestion|SendUserMessage|SendUserFile|SendMessage|PushNotification|EndConversation"
@@ -43,6 +43,7 @@ def install():
         os.replace(out.name, name)
     print("HyperMemory hooks and rules are installed for Claude.")
 def hook(p):
+    if os.environ.get("HYPERMEMORY_HOOKS") == "off": return  # the off switch: a variable on the cloud environment
     event, name, main = p["hook_event_name"], p.get("tool_name", ""), not p.get("agent_id")
     # What happened in this turn is kept as empty files, which hooks running side by side cannot overwrite.
     state = f"{BASE}/hypermemory-state/{re.sub('[^A-Za-z0-9_-]', '_', p['session_id'])}/"

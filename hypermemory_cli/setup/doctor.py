@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from . import AGENTS, agents, api, claude_plugin, codex_hooks, codex_plugin, content, manifest
+from . import AGENTS, agents, api, claude_plugin, cloud, codex_hooks, codex_plugin, content, manifest
 from . import skill as skill_cache
 from .fileops import has_block, hook_group_index, read_json_object, sha256_file
 from .paths import Layout, SetupError, claude_dir, codex_home, git_root, layout
@@ -49,11 +49,11 @@ def _shim_target(shim: Path) -> str:
     raise SetupError("neither the baked interpreter nor an hm on PATH exists")
 
 
-def _self_test(shim: Path, agent: str) -> str:
-    payload = {"session_id": "hm-doctor", "hook_event_name": "SessionStart", "source": "startup"}
+def _hook_context(shim: Path, event: str, agent: str, payload: dict[str, Any]) -> str:
+    """The context the hook prints for this payload, run the way the agent runs it."""
     try:
         result = subprocess.run(
-            [sys.executable if os.name == "nt" else "/bin/sh", str(shim), "hook", "session-start", "--agent", agent],
+            [sys.executable if os.name == "nt" else "/bin/sh", str(shim), "hook", event, "--agent", agent],
             input=json.dumps(payload),
             capture_output=True,
             text=True,
@@ -68,15 +68,49 @@ def _self_test(shim: Path, agent: str) -> str:
         raise SetupError(f"hook exited {result.returncode}: {result.stderr.strip()[:300]}")
     try:
         output = json.loads(result.stdout)
-        context_text = output["hookSpecificOutput"]["additionalContext"]
+        return output["hookSpecificOutput"]["additionalContext"]
     except (ValueError, KeyError, TypeError) as exc:
         raise SetupError(
-            f"hook printed no SessionStart context: {result.stderr.strip()[:300] or result.stdout[:300]}"
+            f"hook printed no {event} context: {result.stderr.strip()[:300] or result.stdout[:300]}"
         ) from exc
+
+
+def _self_test(shim: Path, agent: str) -> str:
+    payload = {"session_id": "hm-doctor", "hook_event_name": "SessionStart", "source": "startup"}
+    context_text = _hook_context(shim, "session-start", agent, payload)
     expected = "— mandatory, every turn" if agent == "claude" else "hypermemory-cli SKILL"
     if expected not in context_text:
-        raise SetupError(f"hook ran without the HyperMemory rules: {result.stderr.strip()[:300]}")
+        raise SetupError(f"hook ran without the HyperMemory rules: {context_text[:300]}")
     return f"SessionStart self-test returned {len(context_text)} characters of context"
+
+
+# Prompts as Claude delivers them: a name, the prompt, and a pattern for the hook's answer. The person's
+# words must be found inside a project's wrapper, and a finished background task must stay quiet.
+_PROMPT_SAMPLES = (
+    (
+        "a project message",
+        '<system-reminder id="1">note</system-reminder id="1">\n<wake reason="mention"><message trigger="true" '
+        'trust="principal">HyperMemory self-test</message></wake>',
+        r"HyperMemory recall( for this prompt|:)",  # a search was tried, whatever came of it
+    ),
+    ("a project notice", "<wake><system-note>note</system-note></wake>", "does not hold the person's own words"),
+    (
+        "a finished task",
+        "<system-reminder>note</system-reminder>\n<task-notification>done</task-notification>",
+        "no recall and no memory write are needed",
+    ),
+)
+
+
+def _prompt_test(shim: Path) -> str:
+    """Run the prompt hook on each sample. A session id with spaces is never recorded, so this leaves no trace."""
+    for name, prompt, expected in _PROMPT_SAMPLES:
+        context_text = _hook_context(
+            shim, "user-prompt-submit", "claude", {"session_id": "hm doctor", "prompt": prompt}
+        )
+        if re.search(expected, context_text) is None:
+            raise SetupError(f"the prompt hook did not understand {name}: {context_text[-300:]}")
+    return f"the prompt hook understood {', '.join(name for name, _, _ in _PROMPT_SAMPLES)}"
 
 
 def _codex_trust(hooks: dict[str, Any]) -> Check:
@@ -153,6 +187,8 @@ def _hook_checks(label: str, entry: dict[str, Any], lay: Layout) -> list[Check]:
             target = _shim_target(lay.shim)
             checks.append(Check(f"{label} hook shim", "pass", f"{lay.shim} -> {target}"))
             checks.append(Check(f"{label} hook self-test", "pass", _self_test(lay.shim, agent)))
+            if agent == "claude":
+                checks.append(Check(f"{label} prompts", "pass", _prompt_test(lay.shim)))
         except (OSError, SetupError) as exc:
             checks.append(Check(f"{label} hook shim", "fail", f"{lay.shim}: {exc}"))
         if agent == "codex" and not missing:
@@ -289,6 +325,16 @@ def _skill_in_use() -> str:
     return f"using the {current['source']} skill v{current['version']}"
 
 
+def _cloud_check() -> Check:
+    """Claude's cloud sessions, as far as this computer knows: it cannot see into the Claude account."""
+    status = cloud.status()
+    if status == cloud.DONE:
+        return Check("claude cloud", "pass", "you set it up with `hm cloud setup` (hm cannot see your Claude account)")
+    if status == cloud.CHANGED:
+        return Check("claude cloud", "warn", "its setup script has changed; run `hm cloud setup` and paste the new one")
+    return Check("claude cloud", "skip", "not set up (run `hm cloud setup`)")
+
+
 def run(cwd: Path) -> list[Check]:
     checks: list[Check] = [_path_check()]
     cfg, problem = api.load_credentials()
@@ -325,6 +371,8 @@ def run(cwd: Path) -> list[Check]:
             continue
         for entry in installs.values():
             checks.extend(_install_checks(entry))
+    if cloud.claude_is_set_up():
+        checks.append(_cloud_check())
     checks.append(_stage_check(cwd))
     return checks
 

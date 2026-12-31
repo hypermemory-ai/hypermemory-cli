@@ -41,7 +41,7 @@ from typing import Any
 
 from .. import org_memory, projects
 from ..errors import HyperMemoryError
-from . import api, content, manifest, usage
+from . import api, content, manifest, messages, usage
 from . import skill as skill_cache
 from .fileops import atomic_write
 from .paths import WRITER_AGENT_NAME, codex_home, hook_state_dir
@@ -382,42 +382,40 @@ def session_start(agent: str, payload: dict[str, Any]) -> HookResult:
     return result
 
 
-# Messages the app delivers as prompts: finished background tasks, status notes, events of other
-# sessions and of pull requests, and interruption markers.
-APP_MESSAGE_PREFIXES = (
-    "<task-notification>",
-    "<system-reminder>",
-    "<side-sessions-event>",
-    "<ci-monitor-event>",
-    "[Request interrupted by user",
-)
+def _words_in_transcript(payload: dict[str, Any]) -> str:
+    """The newest message of a person in the conversation so far; empty when there is none to find.
 
-
-# The report an agent of this conversation hands back when it ends (Claude Code's SubagentHandback),
-# such as the memory writer's. The app delivers it like a message from another session, but it is
-# the agent's result, as a task notification is: answering it with another writer would never end.
-_HANDBACK = re.compile(
-    r'Another Claude session sent a message:\s*<agent-message from="[^"]*">\s*\[Subagent hand-back\]'
-)
-
-
-def is_app_message(text: str | None) -> bool:
-    """A message the app added on its own; not a user turn."""
-    if not isinstance(text, str):
-        return False
-    text = text.lstrip()
-    return text.startswith(APP_MESSAGE_PREFIXES) or _HANDBACK.match(text) is not None
+    For a prompt that does not hold it. The transcript can lag behind, be missing or be of another
+    format: none of that may break the prompt.
+    """
+    path = payload.get("transcript_path")
+    if not isinstance(path, str):
+        return ""
+    try:
+        entries = read_jsonl(path)
+    except (OSError, ValueError):
+        return ""
+    for entry in reversed(entries):
+        if entry.get("type") != "user" or entry.get("isCompactSummary"):
+            continue
+        text = _claude_user_text(entry.get("message") or {}) or ""
+        message = messages.read(text)
+        # A meta entry is text the app added, unless it is a project's message.
+        if message.kind == messages.PERSON and (not entry.get("isMeta") or messages.is_wrapped(text)):
+            return message.words
+    return ""
 
 
 def user_prompt_submit(agent: str, payload: dict[str, Any]) -> HookResult:
     result = HookResult()
-    prompt = payload.get("prompt") if isinstance(payload.get("prompt"), str) else ""
-    if is_app_message(prompt):
+    message = messages.read(payload.get("prompt"))
+    if message.kind == messages.NOTICE:
         # Same rule as the Stop hook: no recall, no turn count, no writer for a notification
         # (for example the memory writer itself finishing in the background).
         result.output = _context("UserPromptSubmit", content.NOTIFICATION_TURN)
         return result
-    lightweight = is_lightweight(prompt)
+    words = message.words
+    lightweight = is_lightweight(words)
     try:
         record_turn(agent, payload, lightweight)
     except OSError as exc:
@@ -440,8 +438,14 @@ def user_prompt_submit(agent: str, payload: dict[str, Any]) -> HookResult:
     else:
         parts.append(content.codex_turn_instructions(session_id))
         limit = content.CODEX_CONTEXT_LIMIT
-    recalled = _recall_section(prompt, result.notes, payload)
-    text = _fit("\n\n".join(parts), recalled, limit, RESULTS_LEFT_OUT)
+    if message.kind == messages.UNWORDED:
+        # No reason to skip memory: the person's message reached the agent another way, or is on its way.
+        parts.append(content.UNWORDED_TURN)
+        words = _words_in_transcript(payload) if agent == "claude" else ""
+    recalled = _recall_section(words, result.notes, payload) if words else ""
+    text = "\n\n".join(parts)
+    if recalled:
+        text = _fit(text, recalled, limit, RESULTS_LEFT_OUT)
     if agent == "codex":
         # Codex takes longer hook text, so it gets the skill too. Claude Code has it installed.
         text = _fit(text, _skill_section(agent, result.notes), limit, SKILL_LEFT_OUT)
@@ -473,7 +477,7 @@ def _claude_turn_start(entry: dict[str, Any]) -> bool:
     text = _claude_user_text(entry.get("message") or {})
     if not text or not text.strip():
         return False
-    return not is_app_message(text)
+    return messages.read(text).kind != messages.NOTICE
 
 
 def _is_writer_dispatch(part: dict[str, Any]) -> bool:
@@ -802,7 +806,7 @@ def _only_the_writer_finished(entries: list[dict[str, Any]], since: datetime) ->
             return False
         text = _claude_user_text(entry.get("message") or {}) or ""
         origin = entry.get("origin") or {}
-        if text.lstrip().startswith("<task-notification>"):
+        if messages.without_reminders(text).startswith("<task-notification>"):
             call = _NOTIFIED_CALL.search(text)
             finished.add(call[1] if call else None)
         elif origin.get("handback") is True:
@@ -920,7 +924,7 @@ def claude_stop(payload: dict[str, Any]) -> HookResult:
     for index, entry in enumerate(entries):
         if _claude_turn_start(entry):
             start = index
-    if start is None or is_lightweight(_claude_user_text(entries[start]["message"])):
+    if start is None or is_lightweight(messages.read(_claude_user_text(entries[start]["message"])).words):
         return HookResult()
 
     turn_key = str(entries[start].get("uuid") or f"line-{start}")

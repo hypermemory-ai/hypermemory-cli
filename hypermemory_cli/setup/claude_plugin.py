@@ -196,8 +196,8 @@ def _notes(state: dict[str, Any]) -> list[str]:
     seen = state.get("claudeAiMcpEverConnected")
     if any(PLUGIN_NAME in str(name).lower() for name in (seen if isinstance(seen, list) else [])):
         notes.append(
-            "Claude Code has used a HyperMemory connector from your Claude account. If it is still connected, "
-            f"disconnect it at {ACCOUNT_CONNECTORS}: no program on this computer can do that for you."
+            f"Claude has used a HyperMemory connector from your Claude account ({ACCOUNT_CONNECTORS}). It can stay: "
+            "Claude's cloud sessions and chats use it. On this computer Claude is told to use hm instead."
         )
     if (claude_dir() / "scheduled-tasks" / NIGHTLY_TASK).is_dir():
         notes.append(
