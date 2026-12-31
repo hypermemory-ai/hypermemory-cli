@@ -14,8 +14,10 @@
 
 ### Changed
 
-- A HyperMemory connector on your Claude account is no longer reported as something to disconnect. On your
-  computer Claude is told to use `hm` and not the connector's tools, so nothing is searched twice.
+- A HyperMemory connector on your Claude account is no longer reported as something to disconnect, because
+  Claude's cloud sessions need it. `hm setup claude` blocks it on your computer instead, where `hm` does its
+  job, so nothing is searched or saved twice. Other connectors are not touched, `hm doctor` checks the block
+  and `hm uninstall` removes it.
 
 ### Fixed
 

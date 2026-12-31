@@ -12,12 +12,13 @@ from typing import Any
 
 from .. import __version__
 from ..config import Config
-from . import agents, api, content, manifest
+from . import agents, api, cloud, content, manifest
 from . import skill as skill_cache
 from .fileops import (
     add_allow_rules,
     add_hook_group,
     atomic_write,
+    deny_server,
     has_block,
     missing_parents,
     name_hook,
@@ -26,6 +27,7 @@ from .fileops import (
     remove_hook_command,
     sha256_file,
     sha256_text,
+    undeny_server,
     with_block,
     without_block,
     write_json_object,
@@ -72,6 +74,29 @@ def _write_owned_file(entry: dict[str, Any], path: Path, text: str, *, mode: int
     return f"{verb} {path}"
 
 
+_WHERE_BLOCKED = {"user": "on this computer only", "project": "in this repository on your computers"}
+
+
+def _block_connector(data: dict[str, Any], lay: Layout, ours: list[str]) -> tuple[list[str], bool]:
+    """Keep the terminal and IDEs from loading HyperMemory's connector: (addresses setup added, changed).
+
+    Claude Code reads this list from the user settings and not from a repository's, so a project setup has
+    only the PreToolUse hook. An entry the person already had is not recorded, so uninstall keeps it.
+    """
+    if lay.scope != "user":
+        return ours, False
+    url = cloud.connector_url()
+    changed = False
+    # hm was pointed at another server since the last setup: that entry blocks nothing of ours any more.
+    for old in [address for address in ours if address != url]:
+        changed |= undeny_server(data, old)
+    kept = [address for address in ours if address == url]
+    if deny_server(data, url, lay.hooks_file):
+        changed = True
+        kept = [url]
+    return kept, changed
+
+
 def _install_hooks(entry: dict[str, Any], lay: Layout, *, dry_run: bool) -> list[str]:
     data = read_json_object(lay.hooks_file)
     created = data is None
@@ -100,6 +125,14 @@ def _install_hooks(entry: dict[str, Any], lay: Layout, *, dry_run: bool) -> list
         # Only the rules setup added are recorded, so uninstall keeps those the user had.
         allowed += [rule for rule in added_rules if rule not in allowed]
         lines += [f"allow   {lay.hooks_file} permissions.allow: {rule}" for rule in added_rules]
+    denied = list(previous.get("denied", []))
+    if lay.agent == "claude":
+        denied, blocked = _block_connector(data, lay, denied)
+        changed |= blocked
+        lines.append(
+            f"block   HyperMemory's connector on your Claude account, {_WHERE_BLOCKED[lay.scope]}: hm does its job "
+            "here, and with both your memory would be searched and saved twice. Claude's cloud sessions keep it"
+        )
     if changed and not dry_run:
         if created:
             entry["dirs"] = sorted(set(entry["dirs"]) | {str(d) for d in missing_parents(lay.hooks_file)})
@@ -110,6 +143,7 @@ def _install_hooks(entry: dict[str, Any], lay: Layout, *, dry_run: bool) -> list
             "created_file": previous.get("created_file", created),
             "commands": commands,
             "allow": allowed,
+            "denied": denied,
         }
     return lines
 
@@ -227,6 +261,10 @@ def _uninstall_hooks(hooks: dict[str, Any], report: Report, *, dry_run: bool) ->
     for rule in remove_allow_rules(data, hooks.get("allow", [])):
         changed = True
         report.add(f"remove  {path} permissions.allow: {rule}")
+    for url in hooks.get("denied", []):
+        if undeny_server(data, url):
+            changed = True
+            report.add(f"remove  {path} deniedMcpServers: {url}")
     if not changed or dry_run:
         return
     if hooks.get("created_file") and not data:

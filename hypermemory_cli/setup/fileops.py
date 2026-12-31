@@ -190,6 +190,36 @@ def remove_allow_rules(data: dict[str, Any], rules: list[str]) -> list[str]:
     return removed
 
 
+# ── Blocked MCP servers in Claude Code's settings ({"deniedMcpServers": [{"serverUrl": ...}]}) ──
+
+
+def denies_server(data: dict[str, Any], url: str) -> bool:
+    """Whether an entry for exactly this address is there."""
+    denied = data.get("deniedMcpServers")
+    return isinstance(denied, list) and {"serverUrl": url} in denied
+
+
+def deny_server(data: dict[str, Any], url: str, path: Path) -> bool:
+    """Block the server at this address; False when that entry was already there."""
+    if denies_server(data, url):
+        return False
+    denied = data.setdefault("deniedMcpServers", [])
+    if not isinstance(denied, list):
+        raise SetupError(f'{path}: "deniedMcpServers" must be a list')
+    denied.append({"serverUrl": url})
+    return True
+
+
+def undeny_server(data: dict[str, Any], url: str) -> bool:
+    """Drop the entry for this address, and the list when that leaves it empty; False when it was not there."""
+    if not denies_server(data, url):
+        return False
+    data["deniedMcpServers"].remove({"serverUrl": url})
+    if not data["deniedMcpServers"]:
+        del data["deniedMcpServers"]
+    return True
+
+
 def hook_group_index(data: dict[str, Any], event: str, command: str) -> tuple[int, int] | None:
     """(group index, handler index) of `command` under `event`, as Codex numbers hook trust keys."""
     hooks = data.get("hooks")

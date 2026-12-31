@@ -14,7 +14,8 @@ from .paths import WRITER_AGENT_NAME
 
 HOOK_EVENTS = {
     # SubagentStop checks that the memory writer saved the turn; only Claude Code has that agent.
-    "claude": ("SessionStart", "UserPromptSubmit", "Stop", "SubagentStop"),
+    # PreToolUse refuses the tools of a HyperMemory connector on the Claude account (CONNECTOR_TOOLS).
+    "claude": ("SessionStart", "UserPromptSubmit", "Stop", "SubagentStop", "PreToolUse"),
     "codex": ("SessionStart", "UserPromptSubmit", "Stop"),
 }
 EVENT_ARG = {
@@ -22,14 +23,43 @@ EVENT_ARG = {
     "UserPromptSubmit": "user-prompt-submit",
     "Stop": "stop",
     "SubagentStop": "subagent-stop",
+    "PreToolUse": "pre-tool-use",
 }
 # Both agents read hook timeouts in seconds. The prompt hook's recall, including one
 # OAuth refresh and one retry, is bounded below its timeout (see hooks.RECALL_TIMEOUT).
-HOOK_TIMEOUT = {"SessionStart": 15, "UserPromptSubmit": 15, "Stop": 10, "SubagentStop": 10}
+HOOK_TIMEOUT = {"SessionStart": 15, "UserPromptSubmit": 15, "Stop": 10, "SubagentStop": 10, "PreToolUse": 10}
 CODEX_CONTEXT_LIMIT = 16000
 # Claude Code shows the model at most 10,000 characters of a hook's context. It replaces a longer
 # one with a 2,000-character preview, so nothing after that would be read. The rest is headroom.
 CLAUDE_CONTEXT_LIMIT = 9800
+
+# Every tool of HyperMemory's MCP server. A connector on the person's Claude account also reaches Claude on
+# this computer, where hm does that work: with both, a message is searched and saved twice. The terminal and
+# IDEs leave the connector out because of `deniedMcpServers` in the user settings. The desktop app does not
+# read that list for connectors, so there the PreToolUse hook refuses these tools. They are listed in full:
+# another server may have tools that start with hm_ as well.
+CONNECTOR_TOOLS = (
+    "hm_add_relationships",
+    "hm_find_related",
+    "hm_forget",
+    "hm_get_chat_context",
+    "hm_get_nodes",
+    "hm_get_overview",
+    "hm_ingest",
+    "hm_list_files",
+    "hm_list_orphans",
+    "hm_recall",
+    "hm_skill",
+    "hm_store",
+    "hm_tabular",
+    "hm_timeline",
+    "hm_timeline_write",
+    "hm_tokens",
+    "hm_update",
+    "hm_upload_file",
+)
+# The server name is free: a connector is called what the person called it, or by an id in the desktop app.
+CONNECTOR_TOOL_PATTERN = f"^mcp__.+__({'|'.join(CONNECTOR_TOOLS)})$"
 
 # The commands Claude Code may run without asking: the memory commands of the writer and the main
 # agent. Without them each save waits for a permission prompt, or is denied where nobody can
@@ -87,6 +117,8 @@ def hook_group(agent: str, event: str, command: str) -> dict:
             handler["additionalContextLimit"] = CODEX_CONTEXT_LIMIT
     if event == "SubagentStop":
         group["matcher"] = WRITER_AGENT_NAME
+    if event == "PreToolUse":
+        group["matcher"] = CONNECTOR_TOOL_PATTERN  # no other tool starts this hook
     group["hooks"] = [handler]
     return group
 
@@ -107,11 +139,7 @@ def shim_script() -> str:
     import hypermemory_cli
 
     if os.name == "nt":
-        return (
-            "# HyperMemory Windows hook launcher.\n"
-            "from hypermemory_cli.main import main\n"
-            "main()\n"
-        )
+        return "# HyperMemory Windows hook launcher.\nfrom hypermemory_cli.main import main\nmain()\n"
 
     python = shlex.quote(sys.executable)
     package = shlex.quote(str(Path(hypermemory_cli.__file__).resolve().parent))
@@ -207,8 +235,8 @@ def claude_block() -> str:
 HyperMemory is this user's persistent memory graph. Reach it only through the `hm` command in the
 shell: output is JSON on stdout, errors on stderr. Hooks installed by `hm setup` inject these rules
 and recall results into every prompt.
-Tools of a HyperMemory connector on the user's Claude account can be listed too. Do not use them here:
-they reach the same memory a second time.
+On the user's computer, do not use the tools of a HyperMemory connector on their Claude account: they
+reach the same memory a second time, so a hook refuses them. Use `hm` instead.
 
 On every substantive message:
 

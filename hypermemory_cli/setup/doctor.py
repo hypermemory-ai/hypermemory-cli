@@ -14,7 +14,7 @@ from typing import Any
 
 from . import AGENTS, agents, api, claude_plugin, cloud, codex_hooks, codex_plugin, content, manifest
 from . import skill as skill_cache
-from .fileops import has_block, hook_group_index, read_json_object, sha256_file
+from .fileops import denies_server, has_block, hook_group_index, read_json_object, sha256_file
 from .paths import Layout, SetupError, claude_dir, codex_home, git_root, layout
 
 HTTP_TIMEOUT = 10.0
@@ -49,8 +49,8 @@ def _shim_target(shim: Path) -> str:
     raise SetupError("neither the baked interpreter nor an hm on PATH exists")
 
 
-def _hook_context(shim: Path, event: str, agent: str, payload: dict[str, Any]) -> str:
-    """The context the hook prints for this payload, run the way the agent runs it."""
+def _hook_answer(shim: Path, event: str, agent: str, payload: dict[str, Any], key: str) -> str:
+    """What the hook prints under `key` for this payload, run the way the agent runs it."""
     try:
         result = subprocess.run(
             [sys.executable if os.name == "nt" else "/bin/sh", str(shim), "hook", event, "--agent", agent],
@@ -68,11 +68,16 @@ def _hook_context(shim: Path, event: str, agent: str, payload: dict[str, Any]) -
         raise SetupError(f"hook exited {result.returncode}: {result.stderr.strip()[:300]}")
     try:
         output = json.loads(result.stdout)
-        return output["hookSpecificOutput"]["additionalContext"]
+        return output["hookSpecificOutput"][key]
     except (ValueError, KeyError, TypeError) as exc:
         raise SetupError(
-            f"hook printed no {event} context: {result.stderr.strip()[:300] or result.stdout[:300]}"
+            f"hook printed no {event} {key}: {result.stderr.strip()[:300] or result.stdout[:300]}"
         ) from exc
+
+
+def _hook_context(shim: Path, event: str, agent: str, payload: dict[str, Any]) -> str:
+    """The context the hook gives the agent for this payload."""
+    return _hook_answer(shim, event, agent, payload, "additionalContext")
 
 
 def _self_test(shim: Path, agent: str) -> str:
@@ -161,6 +166,22 @@ def _path_check() -> Check:
     return Check("hm command", "pass", found)
 
 
+def _connector_check(label: str, data: dict[str, Any], entry: dict[str, Any], shim: Path) -> Check:
+    """Whether a HyperMemory connector on the Claude account is kept away from Claude on this computer."""
+    name = f"{label} connector"
+    if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
+        return Check(name, "skip", "a cloud session uses HyperMemory's connector, so nothing is blocked here")
+    url = cloud.connector_url()
+    if entry["scope"] == "user" and not denies_server(data, url):
+        return Check(name, "fail", f"{url} is not in deniedMcpServers of {entry['hooks']['path']}; rerun hm setup")
+    payload = {"hook_event_name": "PreToolUse", "tool_name": "mcp__hypermemory__hm_recall"}
+    answer = _hook_answer(shim, "pre-tool-use", "claude", payload, "permissionDecision")
+    if answer != "deny":
+        return Check(name, "fail", f"the hook did not refuse the connector's tools: {answer}")
+    where = "on this computer" if entry["scope"] == "user" else "in this repository on your computers"
+    return Check(name, "pass", f"HyperMemory's connector is blocked {where}, where hm does its job; not in the cloud")
+
+
 def _hook_checks(label: str, entry: dict[str, Any], lay: Layout) -> list[Check]:
     agent = entry["agent"]
     checks: list[Check] = []
@@ -189,6 +210,7 @@ def _hook_checks(label: str, entry: dict[str, Any], lay: Layout) -> list[Check]:
             checks.append(Check(f"{label} hook self-test", "pass", _self_test(lay.shim, agent)))
             if agent == "claude":
                 checks.append(Check(f"{label} prompts", "pass", _prompt_test(lay.shim)))
+                checks.append(_connector_check(label, data, entry, lay.shim))
         except (OSError, SetupError) as exc:
             checks.append(Check(f"{label} hook shim", "fail", f"{lay.shim}: {exc}"))
         if agent == "codex" and not missing:

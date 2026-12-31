@@ -134,4 +134,4 @@ def test_copy_uses_the_first_program_that_works(env, monkeypatch):
 
 
 def test_claude_here_is_told_to_leave_the_connectors_tools_alone():
-    assert "Do not use them here" in content.claude_block()
+    assert "do not use the tools of a HyperMemory connector" in content.claude_block()

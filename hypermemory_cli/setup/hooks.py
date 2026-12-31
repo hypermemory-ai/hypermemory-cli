@@ -11,6 +11,8 @@ Ported from the marketplace plugins' hooks:
   per turn in the hook state), then allowed to end with a stderr warning so it can never loop.
 - SubagentStop (Claude Code) sends the memory writer back until it has saved the turn; a turn that
   still was not saved is handed to the next one.
+- PreToolUse (Claude Code) refuses the tools of a HyperMemory connector on the person's Claude account,
+  which would search and save the same memory a second time. In a cloud session it lets them pass.
 - When a turn may end, Stop also reports the exact token usage since the last turn it counted,
   read from the agent's own log (hypermemory_cli.setup.usage).
 
@@ -1024,15 +1026,44 @@ def writer_stop(payload: dict[str, Any]) -> HookResult:
         return HookResult(notes=[f"HyperMemory: writer check skipped: {type(exc).__name__}: {exc}"])
 
 
-def run(event: str, agent: str, stdin_text: str) -> HookResult:
+def pre_tool_use(payload: dict[str, Any]) -> HookResult:
+    """Refuse the tools of a HyperMemory connector: on this computer the hm command does that work.
+
+    A repository may carry these hooks into a cloud session, where the connector is the only way to
+    HyperMemory, so there every tool passes.
+    """
+    tool = payload.get("tool_name")
+    if os.environ.get("CLAUDE_CODE_REMOTE") == "true" or not isinstance(tool, str):
+        return HookResult()
+    if re.match(content.CONNECTOR_TOOL_PATTERN, tool) is None:
+        return HookResult()
+    return HookResult(
+        output={
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": (
+                    "HyperMemory's connector is blocked on this computer, because the hm command does its job here. "
+                    'Run hm in the shell instead, for example `hm recall "keywords"`; `hm --help` lists the commands.'
+                ),
+            }
+        }
+    )
+
+
+def _read_payload(text: str) -> tuple[dict[str, Any], str | None]:
+    """The hook's input, and a note when it could not be read; the hook then runs with an empty one."""
     try:
-        payload = json.loads(stdin_text) if stdin_text.strip() else {}
+        payload = json.loads(text) if text.strip() else {}
     except ValueError as exc:
-        payload, note = {}, f"HyperMemory: hook payload was not JSON ({exc})"
-    else:
-        note = None
+        return {}, f"HyperMemory: hook payload was not JSON ({exc})"
     if not isinstance(payload, dict):
-        payload, note = {}, "HyperMemory: hook payload was not a JSON object"
+        return {}, "HyperMemory: hook payload was not a JSON object"
+    return payload, None
+
+
+def run(event: str, agent: str, stdin_text: str) -> HookResult:
+    payload, note = _read_payload(stdin_text)
     if event == "session-start":
         result = session_start(agent, payload)
     elif event == "user-prompt-submit":
@@ -1041,6 +1072,8 @@ def run(event: str, agent: str, stdin_text: str) -> HookResult:
         result = stop(agent, payload) if payload else HookResult(notes=["HyperMemory: Stop check skipped, no payload"])
     elif event == "subagent-stop":
         result = writer_stop(payload)
+    elif event == "pre-tool-use":
+        result = pre_tool_use(payload)
     else:
         raise ValueError(f"unknown hook event {event!r}")
     if note:

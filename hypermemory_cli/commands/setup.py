@@ -194,6 +194,8 @@ def _summary(outcomes: list[_Outcome]) -> None:
   claude: skill ~/.claude/skills/hypermemory-cli/SKILL.md, agent ~/.claude/agents/hypermemory-memory-writer.md
   claude: a marked block in ~/.claude/CLAUDE.md
   claude: the hm memory commands in permissions.allow of ~/.claude/settings.json, so saving never waits for a prompt
+  claude: HyperMemory's connector on your Claude account is blocked on this computer, in deniedMcpServers of
+  ~/.claude/settings.json and by a hook; Claude's cloud sessions keep it
   codex: hooks in $CODEX_HOME/hooks.json run $CODEX_HOME/hooks/hypermemory/hm-hook.sh
   codex: skill $CODEX_HOME/skills/hypermemory-cli/SKILL.md, a marked block in $CODEX_HOME/AGENTS.md
   codex: the hm memory commands in $CODEX_HOME/rules/hypermemory.rules, so searching and saving never wait for a prompt
@@ -571,7 +573,7 @@ def doctor() -> None:
 
 @app.command(hidden=True)
 def hook(
-    event: Annotated[str, typer.Argument(help="session-start, user-prompt-submit, stop, or subagent-stop.")],
+    event: Annotated[str, typer.Argument(help="session-start, user-prompt-submit, stop, subagent-stop, or pre-tool-use.")],
     agent: Annotated[str, typer.Option("--agent", help="claude, codex or kimi.")],
 ) -> None:
     """Agent lifecycle hook runtime (called by the hm-hook.sh shim; reads the payload on stdin)."""

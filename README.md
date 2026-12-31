@@ -380,8 +380,19 @@ other: with both, every message is recalled and saved twice.
 
 A plugin that comes from your Claude account is turned off on this computer; remove it for good at
 <https://claude.ai/customize/plugins>. `hm doctor` warns while both are there.
-A HyperMemory connector on your Claude account can stay: Claude's cloud sessions use it. On this
-computer Claude is told to use `hm` and to leave the connector's tools alone.
+
+**A HyperMemory connector on your Claude account** is there for Claude's cloud sessions and chats, so leave
+it connected. Claude Code on your computer would get it too, next to `hm`. So `hm setup claude` blocks it
+there and says so:
+
+- In the terminal and IDEs, an entry with the connector's address in `deniedMcpServers` of
+  `~/.claude/settings.json` keeps Claude from loading it.
+- The desktop app does not read that list for connectors. There a PreToolUse hook refuses the connector's
+  tools, which stay listed, and tells Claude to use `hm`.
+
+Your other connectors and your own `deniedMcpServers` entries stay as they are. Cloud sessions are not
+affected. With `--scope project` only the hook is installed, and `--no-hooks` installs neither. `hm doctor`
+checks the block, and `hm uninstall` removes it.
 
 In Codex the plugin, its saved data and the connector are removed with Codex's own commands, also when
 Codex is only there as part of the ChatGPT app. The CLI works in Codex, in the app and in the terminal.

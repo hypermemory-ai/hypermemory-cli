@@ -207,7 +207,7 @@ def test_what_could_not_be_checked_is_said(env, api_mock, monkeypatch):
         ".mcp.json",
         "CLAUDE.md",
         claude_plugin.ACCOUNT_CONNECTORS,
-        "It can stay",
+        "On this computer `hm setup` blocks it",
         "scheduled the task",
     ):
         assert expected in result.output
