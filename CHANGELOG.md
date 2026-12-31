@@ -27,5 +27,7 @@
 - The installer no longer ends without a word on Debian and Ubuntu when there is no terminal.
 - Messages in Claude projects are searched for the person's words, not for the tags around them.
 - A message behind a system reminder is no longer taken for a note of the app, which skipped recall and save.
+- The memory writer's own report no longer starts another save when it carries a notice about artifacts or
+  arrives without the line in front of it. Before, one save could follow another without end.
 - A prompt without the person's words asks Claude to search memory itself.
 - When the `hm` command is missing, the hooks tell the agent, which tells you. Before, nobody saw it.

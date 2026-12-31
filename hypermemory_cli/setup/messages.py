@@ -42,9 +42,13 @@ _REMINDER = re.compile(r"\s*<system-reminder(?P<attributes>(?:\s[^>]*)?)>.*?</sy
 # The report an agent of this conversation hands back when it ends (Claude Code's SubagentHandback),
 # such as the memory writer's. The app delivers it like a message from another session, but it is
 # the agent's result, as a task notification is: answering it with another writer would never end.
+# The transcript has the "Another Claude session" line in front of it, a queued one starts at its tag. When
+# the agent read an artifact, the app puts a marker and an indented notice about it before the report.
 _HANDBACK = re.compile(
-    r"\s*(?:<system-reminder[^>]*>\s*)?Another Claude session sent a message(?: while you were working)?:\s*"
-    r'<agent-message from="[^"]*">\s*\[Subagent hand-back\]'
+    r"\s*(?:<system-reminder[^>]*>\s*)?(?:Another Claude session sent a message(?: while you were working)?:\s*)?"
+    r'<agent-message from="[^"]*">\s*'
+    r"(?:<artifact-content-authored-by-others/>[^\n]*\n(?:[ \t][^\n]*\n)*)?"
+    r"\[Subagent hand-back\]"
 )
 
 # How a message of a Claude project starts.
