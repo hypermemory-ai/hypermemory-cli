@@ -427,7 +427,7 @@ def install(scope: str, *, cwd: Path, hooks: bool = True, dry_run: bool = False)
         report.warnings.append(note)
     if shutil.which("kimi") is None:
         report.warnings.append("`kimi` is not on PATH; install Kimi Code CLI (npm i -g @moonshot-ai/kimi-code).")
-    report.warnings.append("Start a new Kimi session (or run /reload) so it loads the hooks, skill and AGENTS.md.")
+    report.add("load    the hooks, skill and AGENTS.md with the next Kimi session, or /reload in this one")
     return report
 
 

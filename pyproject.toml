@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hypermemory-cli"
-version = "2.3.14"
+version = "2.3.15"
 description = "Persistent memory graph for AI agents: store, recall, and connect knowledge across conversations."
 readme = "README.md"
 license = "Apache-2.0"
@@ -74,6 +74,8 @@ packages = ["hypermemory_cli"]
 [tool.ruff]
 line-length = 120
 target-version = "py310"
+# Written to fit in a setup script that people read before they approve it, so it is compact on purpose.
+extend-exclude = ["hypermemory_cli/data/hypermemory_cloud.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "ASYNC", "PERF", "RUF", "RET", "TRY", "LOG", "G", "ARG", "PLR", "C901"]

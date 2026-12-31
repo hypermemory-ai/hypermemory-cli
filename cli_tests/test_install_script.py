@@ -1,4 +1,4 @@
-"""install.sh: what it tells people whose computer lacks something, and the order of its steps."""
+"""install.sh: that it asks nothing and says little, the order of its steps, and what it says when one fails."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def computer(tmp_path):
     """An empty computer: the commands in bin/ and the system's basic tools, without any Python."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    for tool in ("sh", "head", "mktemp", "rm", "cat", "grep"):
+    for tool in ("sh", "head", "mktemp", "rm", "cat", "grep", "env", "mkdir", "cp", "chmod"):
         for place in ("/bin", "/usr/bin"):
             if (Path(place) / tool).exists():
                 (bin_dir / tool).symlink_to(Path(place) / tool)
@@ -52,6 +52,31 @@ def _run(computer: Path, *agents: str) -> subprocess.CompletedProcess:
     )
 
 
+def _run_at_a_terminal(computer: Path, *arguments: str) -> tuple[int, str]:
+    """Run it as `curl ... | sh` does, with a person at the terminal who never types anything.
+
+    A step that asks something would wait for ever, and the time limit fails the test.
+    """
+    text = SCRIPT.read_text().replace(SHARED_FOLDERS, "")
+    script = computer.parent / "install.sh"
+    script.write_text(text)
+    on_a_terminal = (
+        "import os, pty, sys; r, w = os.pipe(); os.dup2(r, 0); "
+        "sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))"
+    )
+    piped = f'cat "{script}" | sh -s -- {" ".join(arguments)}'
+    result = subprocess.run(
+        [sys.executable, "-c", on_a_terminal, str(computer / "sh"), "-c", piped],
+        env={"PATH": str(computer), "HOME": str(computer.parent)},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    return result.returncode, result.stdout
+
+
 def _uv_that_installs_hm(computer: Path, *, signed_in: bool = True, healthy: bool = True) -> Path:
     """A uv whose tool directory holds an hm that logs its calls."""
     tools = computer.parent / "tools"
@@ -61,18 +86,31 @@ def _uv_that_installs_hm(computer: Path, *, signed_in: bool = True, healthy: boo
         tools,
         "hm",
         f'# hypermemory_cli\necho "hm $*" >> "{log}"\ncase "$1" in overview) exit {int(not signed_in)};; '
-        f"doctor) exit {int(not healthy)};; version) echo hm 9.9.9;; esac",
+        f"doctor) echo FAIL server; exit {int(not healthy)};; version) echo hm 9.9.9;; "
+        "next-steps) echo HyperMemory works.;; esac",
     )
     _command(computer, "uv", f'echo "uv $*" >> "{log}"\ncase "$*" in "tool dir --bin") echo "{tools}";; esac')
     return log
 
 
-def test_nothing_installed_says_what_to_install(computer):
-    _command(computer, "curl", "exit 1")
+def test_uv_is_installed_without_a_question(computer):
+    """Running the installer is the yes. The download is a script that puts the pretended uv in place."""
+    log = _uv_that_installs_hm(computer)
+    (computer / "uv").rename(computer.parent / "uv.ready")
+    local = computer.parent / ".local" / "bin"
+    fetched = f"mkdir -p {local} && cp {computer.parent}/uv.ready {local}/uv && echo downloading uv 1.2.3"
+    _command(computer, "curl", f'while [ "$1" != -o ]; do shift; done\necho "{fetched}" > "$2"')
+    code, output = _run_at_a_terminal(computer)
+    assert code == 0, output
+    assert "Installed uv" in output and "1.2.3" not in output
+    assert "uv tool install" in log.read_text()
+
+
+def test_uv_that_cannot_be_downloaded_is_said(computer):
+    _command(computer, "curl", "echo no route to host >&2; exit 6")
     result = _run(computer)
     assert result.returncode == 1
-    assert "no Python found, so hm gets one of its own" in result.stdout
-    assert "curl -LsSf https://astral.sh/uv/install.sh | sh" in result.stderr
+    assert "no route to host" in result.stderr and "uv could not be downloaded" in result.stderr
 
 
 def test_without_curl_says_so(computer):
@@ -103,7 +141,21 @@ def test_installs_sets_up_and_checks(computer):
         "hm doctor",
         "hm next-steps",  # last, so that nothing scrolls it away
     ]
-    assert "This terminal does not find hm yet" in result.stdout  # hm's directory was not on PATH
+    # The whole output: hm's directory was not on PATH, and nothing of what the tools print.
+    assert result.stdout.splitlines() == [
+        "Installing HyperMemory...",
+        "You have the newest version, hm 9.9.9.",
+        "The hm command works in every terminal you open from now on.",
+        "HyperMemory works.",
+    ]
+
+
+def test_verbose_shows_what_every_step_prints(computer):
+    log = _uv_that_installs_hm(computer)
+    result = _run(computer, "--verbose", "claude")
+    assert result.returncode == 0, result.stderr
+    assert "FAIL server" in result.stdout  # the doctor's output, which is only shown when it fails
+    assert "hm setup --verbose claude" in log.read_text()
 
 
 def test_without_names_sets_up_every_agent(computer):
@@ -141,51 +193,42 @@ def test_dash_without_a_terminal_says_what_is_missing(computer):
     assert "hm next-steps" in log.read_text()
 
 
-@pytest.mark.parametrize(("arguments", "offered"), [("claude", True), ("--hm-only", False)])
-def test_a_person_is_offered_the_cloud_setup_and_a_failure_there_is_no_failure_here(computer, arguments, offered):
+@pytest.mark.parametrize(("arguments", "offered"), [(["claude"], True), (["--hm-only"], False)])
+def test_the_cloud_setup_comes_after_the_check_and_its_failure_is_no_failure_here(computer, arguments, offered):
     log = _uv_that_installs_hm(computer)
     hm = computer.parent / "tools" / "hm"
-    hm.write_text(hm.read_text() + 'if [ "$1" = cloud ]; then exit 1; fi\n')
-    on_a_terminal = "import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))"
-    result = subprocess.run(
-        [sys.executable, "-c", on_a_terminal, str(computer / "sh"), "-c", f'cat "{SCRIPT}" | sh -s -- {arguments}'],
-        env={"PATH": str(computer), "HOME": str(computer.parent)},
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        timeout=30,
-        check=False,
-    )
-    assert result.returncode == 0, result.stdout
+    hm.write_text(hm.read_text() + '\nif [ "$1" = cloud ]; then exit 1; fi\n')
+    code, output = _run_at_a_terminal(computer, *arguments)
+    assert code == 0, output
     calls = log.read_text().splitlines()
     assert ("hm cloud setup --offer" in calls) is offered
-    assert (b"tries again" in result.stdout) is offered
-    assert calls[-1] == "hm next-steps"
+    assert ("tries again" in output) is offered
+    assert calls[-1] == ("hm next-steps" if offered else "hm doctor")
+
+
+def test_only_the_sign_in_reads_the_terminal(computer):
+    """`curl ... | sh`: the script fills stdin, and a step that read it would swallow the rest."""
+    log = _uv_that_installs_hm(computer, signed_in=False)
+    hm = computer.parent / "tools" / "hm"
+    hm.write_text(hm.read_text() + f'\n[ -t 0 ] && echo "terminal: $1" >> "{log}"\nexit 0\n')
+    code, output = _run_at_a_terminal(computer, "claude")
+    assert code == 0, output
+    assert [line for line in log.read_text().splitlines() if line.startswith("terminal")] == [
+        "terminal: login",
+        "terminal: cloud",
+    ]
+
+
+def test_no_installer_has_a_question_in_it():
+    assert "read -r" not in SCRIPT.read_text()
+    assert "Read-Host" not in SCRIPT.with_name("install.ps1").read_text()
 
 
 def test_a_failed_check_is_not_called_set_up(computer):
     _uv_that_installs_hm(computer, healthy=False)
     result = _run(computer)
     assert result.returncode == 1 and "marked FAIL" in result.stderr
-    assert "HyperMemory is set up." not in result.stdout
-
-
-def test_setup_questions_are_answered_at_the_terminal_when_the_script_is_piped(computer):
-    """`curl ... | sh`: the script fills stdin, so the answer has to come from the terminal."""
-    log = _uv_that_installs_hm(computer)
-    hm = computer.parent / "tools" / "hm"
-    hm.write_text(hm.read_text() + f'if [ "$1" = setup ]; then read -r answer; echo "answer: $answer" >> "{log}"; fi\n')
-    # A Python of its own gives the script a terminal and types our input there.
-    on_a_terminal = "import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))"
-    result = subprocess.run(
-        [sys.executable, "-c", on_a_terminal, str(computer / "sh"), "-c", f'cat "{SCRIPT}" | sh -s claude'],
-        env={"PATH": str(computer), "HOME": str(computer.parent)},
-        input=b"y\n",
-        capture_output=True,
-        timeout=30,
-        check=False,
-    )
-    assert result.returncode == 0, result.stdout
-    assert "answer: y" in log.read_text()
+    assert "FAIL server" in result.stderr and "HyperMemory works." not in result.stdout
 
 
 def test_a_download_that_breaks_off_runs_nothing(computer):
@@ -212,7 +255,7 @@ def test_uv_in_a_folder_the_terminal_does_not_search_is_used(computer):
     (computer / "uv").rename(local / "uv")
     result = _run(computer)
     assert result.returncode == 0, result.stderr
-    assert "uv tool install" in log.read_text() and "missing" not in result.stdout
+    assert "uv tool install" in log.read_text() and "Installed uv" not in result.stdout
 
 
 def test_another_program_called_hm_is_not_overwritten(computer):
@@ -246,14 +289,14 @@ def test_an_update_says_which_version_it_installed(computer):
     )
     result = _run(computer)
     assert result.returncode == 0, result.stderr
-    assert "updated hm 9.9.8 to hm 9.9.9" in result.stdout
+    assert "Updated hm 9.9.8 to hm 9.9.9." in result.stdout
 
 
 def test_an_update_to_the_same_version_says_it_was_the_newest(computer):
     _uv_that_installs_hm(computer)
     result = _run(computer)
     assert result.returncode == 0, result.stderr
-    assert "hm 9.9.9 is already the newest version" in result.stdout
+    assert "You have the newest version, hm 9.9.9." in result.stdout
 
 
 def test_a_first_install_names_the_version(computer):
@@ -267,4 +310,4 @@ def test_a_first_install_names_the_version(computer):
     )
     result = _run(computer)
     assert result.returncode == 0, result.stderr
-    assert "ok       hm 9.9.9\n" in result.stdout and "newest" not in result.stdout
+    assert "Installed hm 9.9.9.\n" in result.stdout and "newest" not in result.stdout

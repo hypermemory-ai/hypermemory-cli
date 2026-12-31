@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.3.15
+
+### Changed
+
+- Installing is one command and one sign-in in your browser. The installer asks nothing any more: it installs uv
+  when that is missing, and waits for nothing but the sign-in. The same holds for `hm install --update` and for
+  the PowerShell installer.
+- `hm setup` replaces the HyperMemory plugin or MCP connector in Claude and Codex without asking, and says in one
+  line what it replaced and how to undo it. Data the Codex plugin saved stays until you uninstall.
+- The installer, `hm setup` and `hm uninstall` print a few lines. `--verbose` shows everything, and so does a
+  failure.
+- `hm cloud setup` opens one page: a new Claude cloud session with a request filled in. Press Send, and Claude
+  proposes the change to your cloud environment for you to approve. An install opens it once.
+- Claude's cloud environment gets a few lines instead of a script of 100. They install the hooks from this package,
+  and leave a note that makes Claude tell you when that fails. A script from 2.3.14 keeps working.
+- `hm uninstall` asks one question at most, and none with `--yes`. It remembers that Claude's cloud sessions are set
+  up, so a later install does not open that page again.
+- After an install you no longer have to restart Claude: every new conversation has HyperMemory.
+
 ## 2.3.14
 
 ### Added

@@ -1,4 +1,6 @@
-"""The setup script for Claude cloud sessions, run for real: installed by bash, then fed hook payloads.
+"""HyperMemory on a machine of Claude's cloud, run for real: installed by bash, then fed hook payloads.
+
+There are two ways to install it: the few lines that fetch this package, and a script that carries everything.
 
 Nothing here uses the network or the machine's own ~/.claude: every test has its own HOME.
 """
@@ -12,9 +14,18 @@ from pathlib import Path
 
 import pytest
 
+from hypermemory_cli.setup import cloud as cloud_setup
+
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the script runs on Linux machines in Claude's cloud")
 
-SCRIPT = resources.files("hypermemory_cli") / "data" / "claude-cloud-setup.sh"
+HOOKS = resources.files("hypermemory_cli") / "data" / "hypermemory_cloud.py"
+# A `uv` that puts this package's own file where `uv pip install --target` would, and logs how it was called.
+UV = """#!/bin/sh
+echo "$*" >> "$HOME/uv.log"
+while [ "$1" != --target ]; do shift; done
+mkdir -p "$2/hypermemory_cli/data" && cp "$HOOKS" "$2/hypermemory_cli/data/"
+"""
+NOTE = "HyperMemory could not be installed on this machine"
 LINK = "https://claude.ai/customize/connectors"
 RECALL = "mcp__claude_ai_Any_Name__hm_recall"
 STORE = "mcp__HyperMemory__hm_store"
@@ -26,12 +37,29 @@ class Cloud:
 
     def __init__(self, home: Path):
         self.home = home
-        self.env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+        self.bin = home / "bin"
+        self.bin.mkdir(exist_ok=True)
+        self.env = {"HOME": str(home), "PATH": f"{self.bin}:{os.environ['PATH']}", "HOOKS": str(HOOKS)}
+        self.command("uv", UV)
 
-    def setup(self) -> subprocess.CompletedProcess:
+    def command(self, name: str, text: str) -> None:
+        """A program of this machine, found before the real one."""
+        (self.bin / name).write_text(text)
+        (self.bin / name).chmod(0o755)
+
+    def setup(self, text: str | None = None) -> subprocess.CompletedProcess:
+        """Run a setup script; the few lines unless another one is given. -e, as somebody's own script may set it."""
         return subprocess.run(
-            ["/bin/bash", str(SCRIPT)], env=self.env, capture_output=True, text=True, timeout=60, check=False
+            ["/bin/bash", "-e", "-c", (text or cloud_setup.setup_lines()) + "echo the rest of the script"],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
         )
+
+    def text(self, name: str) -> str:
+        return (self.home / ".claude" / name).read_text()
 
     def hook(self, event: str, **fields) -> dict:
         """Runs the command settings.json holds for this event, and returns what it printed."""
@@ -74,21 +102,30 @@ class Cloud:
         return self.hook("Stop", last_assistant_message=said, **fields).get("reason", "")
 
 
-@pytest.fixture
-def cloud(tmp_path) -> Cloud:
+@pytest.fixture(params=["lines", "script"])
+def cloud(tmp_path, request) -> Cloud:
     machine = Cloud(tmp_path)
-    assert machine.setup().returncode == 0
+    assert machine.setup(cloud_setup.script() if request.param == "script" else None).returncode == 0
     return machine
 
 
 # -- installing ---------------------------------------------------------------
 
 
-def test_the_script_fits_the_environment_editor():
-    lines = SCRIPT.read_bytes().splitlines()
-    assert len(lines) <= 100
-    assert max(map(len, lines)) <= 200
-    assert SCRIPT.read_text().isascii()
+def test_what_a_person_approves_is_short_and_plain():
+    lines = cloud_setup.setup_lines()
+    assert len(lines.splitlines()) <= 5 and len(lines) < 1000
+    assert lines.isascii() and "```" not in lines
+    script = cloud_setup.script().splitlines()
+    assert len(script) <= 110 and max(map(len, script)) <= 200 and cloud_setup.script().isascii()
+
+
+def test_only_this_package_is_fetched_and_only_as_a_wheel(tmp_path):
+    machine = Cloud(tmp_path)
+    machine.setup()
+    (call,) = (tmp_path / "uv.log").read_text().splitlines()
+    assert call.startswith("pip install -qU --no-deps --only-binary :all: --target ")
+    assert call.endswith(f" {cloud_setup.PACKAGE}")
 
 
 def test_installing_twice_keeps_what_was_there(tmp_path):
@@ -99,16 +136,81 @@ def test_installing_twice_keeps_what_was_there(tmp_path):
     (claude / "CLAUDE.md").write_text("My rules")
     machine = Cloud(tmp_path)
     machine.setup()
-    first = [(claude / name).read_text() for name in ("settings.json", "CLAUDE.md")]
-    assert machine.setup().returncode == 0
-    settings = json.loads((claude / "settings.json").read_text())
+    names = ("settings.json", "CLAUDE.md", "hypermemory-cloud.py")
+    first = [machine.text(name) for name in names]
+    # Either way of installing it replaces the other, in any order.
+    for text in (None, cloud_setup.script().replace("; exit 0", ""), None):
+        assert "the rest of the script" in machine.setup(text).stdout
+        assert [machine.text(name) for name in names] == first
+    settings = json.loads(first[0])
     assert settings["model"] == "x"
     assert settings["hooks"]["Stop"][0] == mine
     assert len(settings["hooks"]["Stop"]) == 2
-    rules = (claude / "CLAUDE.md").read_text()
-    assert rules.startswith("My rules\n")
-    assert rules.count("mandatory, every turn") == 1
-    assert [(claude / name).read_text() for name in ("settings.json", "CLAUDE.md")] == first
+    assert first[1].startswith("My rules\n")
+    assert first[1].count("mandatory, every turn") == 1
+    assert {path.name for path in claude.iterdir()} == set(names)  # nothing half-written is left
+
+
+def _no_uv(machine: Cloud) -> None:
+    machine.command("uv", "#!/bin/sh\nexit 127\n")
+    machine.command("python3", f'#!/bin/sh\n[ "$1" = -m ] && exit 1\nexec {sys.executable} "$@"\n')
+
+
+def _older_package(machine: Cloud) -> None:
+    machine.command("uv", UV.replace("&& cp", "&& : cp"))
+
+
+def _broken_settings(machine: Cloud) -> None:
+    (machine.home / ".claude").mkdir()
+    (machine.home / ".claude/settings.json").write_text("{broken")
+
+
+def _no_python(machine: Cloud) -> None:
+    for name in ("mkdir", "cat", "grep", "mktemp", "bash", "cp"):
+        source = next(place for place in (f"/bin/{name}", f"/usr/bin/{name}") if os.path.exists(place))
+        os.symlink(source, machine.bin / name)
+    machine.env["PATH"] = str(machine.bin)
+
+
+@pytest.mark.parametrize("breaks", [_no_uv, _older_package, _broken_settings, _no_python])
+def test_a_failure_is_told_and_goes_away_once_it_works(tmp_path, breaks):
+    machine = Cloud(tmp_path)
+    path = machine.env["PATH"]
+    breaks(machine)
+    settings = tmp_path / ".claude/settings.json"
+    before = settings.read_text() if settings.exists() else None
+    for _ in range(2):  # the note is there once, however often it fails
+        done = machine.setup()
+        assert done.returncode == 0 and "the rest of the script" in done.stdout
+        assert machine.text("CLAUDE.md").count(NOTE) == 1
+    assert (settings.read_text() if settings.exists() else None) == before
+    # Claude is told to run the command in the note, and that is the whole command.
+    machine.env["PATH"] = path
+    (machine.bin / "python3").unlink(missing_ok=True)
+    machine.command("uv", UV)
+    settings.unlink(missing_ok=True)
+    command = next(line for line in machine.text("CLAUDE.md").splitlines() if line.startswith("d="))
+    subprocess.run(["/bin/bash", "-c", command], env=machine.env, check=True, capture_output=True, timeout=60)
+    assert NOTE not in machine.text("CLAUDE.md") and "mandatory, every turn" in machine.text("CLAUDE.md")
+    assert json.loads(settings.read_text())["hooks"]["Stop"]
+
+
+def test_a_failure_leaves_a_working_installation_alone(cloud):
+    before = [cloud.text(name) for name in ("settings.json", "CLAUDE.md")]
+    cloud.command("uv", "#!/bin/sh\nexit 1\n")
+    cloud.command("python3", "#!/bin/sh\nexit 1\n")
+    assert cloud.setup().returncode == 0
+    assert [cloud.text(name) for name in ("settings.json", "CLAUDE.md")] == before
+
+
+def test_pip_does_it_when_there_is_no_uv(tmp_path):
+    machine = Cloud(tmp_path)
+    machine.command("uv", "#!/bin/sh\nexit 127\n")
+    pip = UV.removeprefix("#!/bin/sh\n")
+    machine.command("python3", f'#!/bin/sh\nif [ "$1" != -m ]; then exec {sys.executable} "$@"; fi\n{pip}')
+    machine.setup()
+    assert "-m pip install" in (tmp_path / "uv.log").read_text()
+    assert "mandatory, every turn" in machine.text("CLAUDE.md")
 
 
 def test_the_rules_look_the_organization_up_before_asking(cloud):
@@ -118,24 +220,12 @@ def test_the_rules_look_the_organization_up_before_asking(cloud):
     assert "save the answer under this project's name" in line
 
 
-def test_a_broken_settings_file_is_left_alone_and_the_session_still_starts(tmp_path):
-    (tmp_path / ".claude").mkdir()
-    (tmp_path / ".claude/settings.json").write_text("{broken")
-    done = Cloud(tmp_path).setup()
-    assert done.returncode == 0
-    assert "was not set up" in done.stdout
-    assert (tmp_path / ".claude/settings.json").read_text() == "{broken"
-
-
-def test_no_python_still_lets_the_session_start(tmp_path):
-    (tmp_path / "bin").mkdir()
-    for name in ("mkdir", "cat"):
-        os.symlink(f"/bin/{name}", tmp_path / "bin" / name)
+def test_the_script_that_carries_everything_lets_the_session_start_as_well(tmp_path):
     machine = Cloud(tmp_path)
-    machine.env["PATH"] = str(tmp_path / "bin")
-    done = machine.setup()
-    assert done.returncode == 0
-    assert "was not set up" in done.stdout
+    _broken_settings(machine)
+    done = machine.setup(cloud_setup.script())
+    assert done.returncode == 0 and "was not set up" in done.stdout
+    assert machine.text("settings.json") == "{broken"
 
 
 # -- a recall before other tools ----------------------------------------------

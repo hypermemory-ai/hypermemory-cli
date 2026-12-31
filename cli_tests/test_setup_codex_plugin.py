@@ -62,47 +62,33 @@ def _data(env) -> list[str]:
     return sorted(path.name for path in (env.codex / "plugins" / "data").iterdir())
 
 
-def test_yes_installs_the_cli_and_removes_everything_of_the_plugin(env, api_mock, monkeypatch):
+@pytest.mark.parametrize("answer", ["", None])
+def test_the_cli_replaces_the_plugin_without_a_question(env, api_mock, monkeypatch, answer):
     _codex(env)
-    result = _run(monkeypatch, "y\n", "setup", "codex")
+    result = _run(monkeypatch, answer, "setup", "codex")
     assert result.exit_code == 0, result.output
-    question = "completely remove the HyperMemory plugin and MCP connector from Codex and install the CLI?"
-    assert question in result.output
+    assert "Replaced the HyperMemory plugin and MCP connector in Codex" in result.output
     assert _calls(env) == REMOVALS
     assert (env.codex / "config.toml").read_text() == OTHERS
-    assert _data(env) == ["hypercolab-hypermemory-ai"]  # another plugin's data is not ours
+    # Nothing brings saved data back, so it only goes when the person uninstalls and says yes.
+    assert _data(env) == ["hypercolab-hypermemory-ai", "hypermemory-hypermemory-ai"]
     assert _cli_installed(env)
 
 
-def test_no_changes_nothing(env, api_mock, monkeypatch):
-    _codex(env)
-    before = (env.codex / "config.toml").read_text()
-    result = _run(monkeypatch, "n\n", "setup", "codex")
-    assert result.exit_code == 0, result.output
-    assert (env.codex / "config.toml").read_text() == before and len(_data(env)) == 2
-    assert not _cli_installed(env) and _calls(env) == []
-
-
-def test_nobody_to_ask_changes_nothing(env, api_mock, monkeypatch):
-    _codex(env)
-    result = _run(monkeypatch, None, "setup", "codex")
-    assert result.exit_code == 1
-    assert not _cli_installed(env) and _calls(env) == []
-
-
-def test_dry_run_only_says_what_it_would_ask(env, api_mock, monkeypatch):
+def test_dry_run_only_says_what_it_would_do(env, api_mock, monkeypatch):
     _codex(env)
     result = _run(monkeypatch, None, "setup", "codex", "--dry-run")
     assert result.exit_code == 0, result.output
-    assert "would ask:" in result.output and _calls(env) == []
+    assert "would remove the HyperMemory plugin" in result.output and _calls(env) == []
 
 
-def test_other_plugins_and_servers_are_not_asked_about(env, api_mock, monkeypatch):
+def test_other_plugins_and_servers_stay(env, api_mock, monkeypatch):
     _codex(env)
     (env.codex / "config.toml").write_text(OTHERS)
     result = _run(monkeypatch, None, "setup", "codex")
     assert result.exit_code == 0, result.output
-    assert "Do you want" not in result.output and _cli_installed(env)
+    assert "Replaced" not in result.output and _cli_installed(env)
+    assert (env.codex / "config.toml").read_text() == OTHERS
 
 
 @pytest.mark.parametrize("codex", [{"removes": False}, {"removes": False, "exit_code": 1}])
@@ -157,13 +143,35 @@ def test_doctor_warns_when_both_are_there(env, api_mock, monkeypatch):
     assert check.status == "warn" and "in Codex twice" in check.detail
 
 
-def test_uninstall_asks_about_the_plugin_too(env, removals, monkeypatch):
+def _claude_with_plugin(env) -> None:
+    """A Claude that has our plugin until `claude plugin uninstall` was called."""
+    env.claude.mkdir(exist_ok=True)
+    gone = env.tmp / "claude-plugin-gone"
+    listed = '[{"id": "hypermemory@hypermemory-plugins", "scope": "user", "enabled": true}]'
+    (env.tmp / "bin" / "claude").write_text(
+        f'#!/bin/sh\ncase "$*" in "plugin list --json") [ -e "{gone}" ] && echo "[]" || echo \'{listed}\';; '
+        f'"plugin uninstall "*) touch "{gone}";; esac\n'
+    )
+
+
+def test_uninstall_asks_once_for_everything_it_did_not_install(env, removals, monkeypatch):
     _codex(env)
-    result = _run(monkeypatch, "y\n", "uninstall")
+    _claude_with_plugin(env)
+    result = _run(monkeypatch, "\n", "uninstall")  # Enter is yes: the person already said uninstall
     assert result.exit_code == 0, result.output
-    assert "from Codex too?" in result.output and "https://chatgpt.com/plugins" in result.output
+    assert result.output.count("too? [Y/n]") == 1
+    assert "https://chatgpt.com/plugins" in result.output
     assert _calls(env) == REMOVALS and _data(env) == ["hypercolab-hypermemory-ai"]
-    assert len(removals) == 1
+    assert (env.tmp / "claude-plugin-gone").exists() and len(removals) == 1
+
+
+@pytest.mark.parametrize("answer", ["", None])
+def test_uninstall_with_yes_asks_nothing(env, removals, monkeypatch, answer):
+    _codex(env)
+    result = _run(monkeypatch, answer, "uninstall", "--yes")
+    assert result.exit_code == 0, result.output
+    assert "[Y/n]" not in result.output
+    assert _calls(env) == REMOVALS and len(removals) == 1
 
 
 @pytest.mark.parametrize("answer", ["n\n", None])

@@ -395,6 +395,7 @@ def desktop(monkeypatch):
 
 
 def test_callback_wins_when_the_browser_is_local(capsys, monkeypatch, desktop):
+    """One line is all that a sign-in without trouble needs."""
     browser = FakeBrowser({"code": "callback-code"})
     monkeypatch.setattr(webbrowser, "open", browser.open)
     stdin = BlockingStdin()
@@ -408,7 +409,23 @@ def test_callback_wins_when_the_browser_is_local(capsys, monkeypatch, desktop):
     assert server.token_body["redirect_uri"] == server.redirect_uri
     pages = browser.pages()
     assert pages and pages[0][0] == 200 and "Signed in" in pages[0][1]
-    assert "paste it here" in capsys.readouterr().err
+    said = capsys.readouterr().err
+    assert len(said.splitlines()) == 1 and "page that just opened" in said
+
+
+def test_a_person_without_a_page_is_told_how_to_go_on(capsys, monkeypatch, desktop):
+    monkeypatch.setattr(webbrowser, "open", lambda *_args, **_kwargs: True)  # says yes, opens nothing
+    monkeypatch.setattr("hypermemory_cli.auth.HELP_AFTER_SECONDS", 0.05)
+    stdin = BlockingStdin()
+    try:
+        with respx.mock(assert_all_called=False) as mock:
+            Server(mock)
+            with pytest.raises(HyperMemoryError, match="timed out"):
+                login_pkce(timeout=1, stdin=stdin)
+    finally:
+        stdin.release.set()
+    said = capsys.readouterr().err
+    assert "/authorize?" in said and "paste it here" in said
 
 
 def test_paste_wins_when_the_callback_never_arrives(capsys, monkeypatch, desktop):

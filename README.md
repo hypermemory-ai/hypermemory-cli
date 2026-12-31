@@ -21,7 +21,7 @@
 curl -fsSL https://docs.hypermemory.io/install.sh | sh
 ```
 
-For macOS and Linux. It checks the computer, asks before it installs uv when that is missing, installs `hm` with a Python of its own, makes sure every new terminal finds it, signs you in, runs `hm setup` for every agent it finds and checks the result with `hm doctor`. At the end it offers to set up [Claude's cloud sessions](#claude-in-the-cloud-hm-cloud-setup) too. You can [read the script](https://github.com/hypermemory-ai/hypermemory-cli/blob/main/install.sh) first.
+For macOS and Linux. One command and one sign-in in your browser: it asks nothing else. It installs `hm` with a Python of its own (and uv, when that is missing), makes sure every new terminal finds it, runs `hm setup` for every agent it finds and checks the result with `hm doctor`. The first time it also opens the page that sets up [Claude's cloud sessions](#claude-in-the-cloud-hm-cloud-setup). It says what it did in a few lines; `sh -s -- --verbose` shows everything. You can [read the script](https://github.com/hypermemory-ai/hypermemory-cli/blob/main/install.sh) first.
 
 On native Windows, open PowerShell and run:
 
@@ -29,7 +29,7 @@ On native Windows, open PowerShell and run:
 irm https://raw.githubusercontent.com/hypermemory-ai/hypermemory-cli/main/install.ps1 | iex
 ```
 
-The installer offers to install uv when needed, then installs HyperMemory with its own supported Python, signs you in, sets up detected agents and runs `hm doctor`. As on macOS, setup asks before replacing existing HyperMemory plugins or MCP connectors. You can [read the installer](https://github.com/hypermemory-ai/hypermemory-cli/blob/main/install.ps1) first. Kimi integration requires WSL; other Windows agent integrations are still being verified. On Windows, `hm install --update` reports when the installed version is current and opens a progress window for the remaining checks. Updates and the final package removal step of `hm uninstall` run after `hm` exits; the command also prints a log path for the result.
+The installer installs uv when needed, then HyperMemory with its own supported Python, signs you in, sets up detected agents and runs `hm doctor`. As on macOS, it asks nothing and replaces existing HyperMemory plugins or MCP connectors. You can [read the installer](https://github.com/hypermemory-ai/hypermemory-cli/blob/main/install.ps1) first. Kimi integration requires WSL; other Windows agent integrations are still being verified. On Windows, `hm install --update` reports when the installed version is current and opens a progress window for the remaining checks. Updates and the final package removal step of `hm uninstall` run after `hm` exits; the command also prints a log path for the result.
 
 ```bash
 curl -fsSL https://docs.hypermemory.io/install.sh | sh -s claude codex   # only these agents
@@ -40,11 +40,11 @@ hm uninstall                       # remove everything; your memories stay in yo
 
 The package needs Python 3.10 or newer (tested on 3.10 to 3.14). The Python that comes with macOS is older; `uv tool install` brings its own.
 
-When the HyperMemory plugin or MCP connector is already in Claude or Codex, setup asks whether to replace it (see [Agent setup](#agent-setup-hm-setup)).
+When the HyperMemory plugin or MCP connector is already in Claude or Codex, setup replaces it and says how to undo that (see [Agent setup](#agent-setup-hm-setup)).
 
 ## Quick start
 
-With an agent there is nothing to run: restart it after the install and work as usual. From a shell:
+With an agent there is nothing to run: start a new conversation after the install and work as usual. From a shell:
 
 ```bash
 # Sign in (opens your browser), or: hm login --api-key
@@ -354,8 +354,10 @@ removes those it added. `hm install --update` refreshes them; after updating the
 In Codex the same commands are allowed in `$CODEX_HOME/rules/hypermemory.rules`. Codex runs commands
 without network access by default, so without this file it would ask before every `hm` command.
 
-`hm setup` ends with what is left for you to do, such as restarting the app and approving the hooks in
-Codex. HyperMemory works in the background, so it is not listed under Connectors or Plugins in either app.
+`hm setup` prints a few lines: what it replaced, what only you can do, such as approving the hooks in Codex, and
+that it is set up. `--verbose` lists every file and setting. New conversations have HyperMemory; no app has to be
+restarted for it, except to approve the hooks in the ChatGPT app. HyperMemory works in the background, so it is not
+listed under Connectors or Plugins in either app.
 
 `hm setup claude` and `hm setup codex` install SessionStart, UserPromptSubmit and Stop hooks
 (through a small shell shim), the `hypermemory-cli` skill, a marked block in CLAUDE.md / AGENTS.md
@@ -369,14 +371,11 @@ the numbers, model names, session id and work categories, never message text. Co
 sent wait for the next turn. Tokens a background agent uses after a conversation's last turn are not
 counted. Codex runs `hm hm_tokens` only to say how the turn's work splits.
 
-**When the HyperMemory plugin or MCP connector is already in Claude or Codex**, `hm setup` lists what it
-found there and asks, yes or no, whether to completely remove it and install the CLI. People use one or the
-other: with both, every message is recalled and saved twice.
-
-- **Yes** installs the CLI first and then removes the plugin and connector in every scope and project,
-  including the instructions plugin versions before 3.0 wrote into `CLAUDE.md` files.
-- **No** changes nothing: that agent keeps what it has.
-- Without a terminal to ask at (an agent or a script), setup stops and changes nothing.
+**When the HyperMemory plugin or MCP connector is already in Claude or Codex**, `hm setup` installs the CLI and
+then removes the other, in every scope and project, including the instructions plugin versions before 3.0 wrote
+into `CLAUDE.md` files. People use one or the other: with both, every message is recalled and saved twice. One line
+says what was replaced, in which projects, and how to undo it: `hm uninstall claude`, then add the plugin or
+connector again. `hm setup claude --dry-run` shows it before anything changes.
 
 A plugin that comes from your Claude account is turned off on this computer; remove it for good at
 <https://claude.ai/customize/plugins>. `hm doctor` warns while both are there.
@@ -394,15 +393,15 @@ Your other connectors and your own `deniedMcpServers` entries stay as they are. 
 affected. With `--scope project` only the hook is installed, and `--no-hooks` installs neither. `hm doctor`
 checks the block, and `hm uninstall` removes it.
 
-In Codex the plugin, its saved data and the connector are removed with Codex's own commands, also when
+In Codex the plugin and the connector are removed with Codex's own commands, also when
 Codex is only there as part of the ChatGPT app. The CLI works in Codex, in the app and in the terminal.
 ChatGPT's own chats cannot run it: HyperMemory there is a connection of your ChatGPT account, which you
 remove at <https://chatgpt.com/plugins>. Codex runs new hooks only after you approve them, in the
 ChatGPT app under Settings > Hooks or with `/hooks` in `codex`. Their names start with "HyperMemory".
 When an update changes a hook, Codex asks for the approval again; `hm setup` and `hm doctor` say so.
 
-`hm uninstall` asks the same question about a plugin or connector that is still in Claude or Codex, so
-one command removes HyperMemory from both.
+`hm uninstall` asks once whether to remove a plugin or connector that is still in Claude or Codex too, with the
+data the Codex plugin saved, so one command removes HyperMemory from both. `hm uninstall --yes` asks nothing.
 
 With an OAuth login the hooks refresh an expired access token once, like every other command. Every
 write is recorded in `~/.config/hypermemory/setup-manifest.json`; other hooks and settings are never touched.
@@ -410,27 +409,28 @@ write is recorded in `~/.config/hypermemory/setup-manifest.json`; other hooks an
 #### Claude in the cloud (`hm cloud setup`)
 
 Claude's cloud sessions run on a machine of their own, without the files `hm setup` wrote on your
-computer. Two things in your Claude account bring HyperMemory there. You do each once, and neither
-needs an API key:
-
-1. **The connector.** At <https://claude.ai/customize/connectors> add a custom connector with the
-   name `HyperMemory` and the address `https://api.hypermemory.io/mcp`, and sign in.
-2. **The setup script.** Paste it into **Setup script** of your cloud environment at
-   <https://claude.ai/code>.
-
-Connect first: with only the script in place, each new session loses its first turn telling you that
-the connector is missing.
+computer. The first install opens a new cloud session with a request filled in, and so does this command:
 
 ```bash
-hm cloud setup            # opens both pages and copies what to paste
-hm cloud setup --print    # only prints the script
+hm cloud setup            # opens the page; press Send there, and approve Claude's card
+hm cloud setup --print    # a script to paste yourself, which downloads nothing
 ```
 
-The installer and `hm install --update` offer this once. Claude has no supported way for a program to
-do it for you.
+Claude then does two things, and neither needs an API key:
 
-The script holds no secret, installs no program and uses no network. It writes hooks and rules into
-`~/.claude` of the cloud machine, and always lets the session start. The hooks hold Claude to its memory:
+1. **The setup script.** Claude proposes a few lines for the setup script of your cloud environment, and you
+   approve them on a card. Claude lets no program on your computer change that script.
+2. **The connector.** When HyperMemory is not connected to your Claude account yet, Claude asks you to add it at
+   <https://claude.ai/customize/connectors>, as a custom connector with the name `HyperMemory` and the address
+   `https://api.hypermemory.io/mcp`, and to sign in.
+
+The lines install this package from PyPI on each new cloud machine: the newest 2.x version, only this package
+without its dependencies, and nothing of it runs before all of it has arrived and matches PyPI's checksum. Your
+settings are replaced as a whole or not at all. When it does not work, sessions still start, and Claude tells you
+first and tries again. A setup script from 2.3.14 keeps working.
+
+What they install holds no secret and uses no network: hooks and rules in `~/.claude` of the cloud machine. The
+hooks hold Claude to its memory:
 
 - Claude can use other tools only after a `hm_recall` succeeded in the turn. Looking for tools,
   writing to you and sub-agents are never held back.
@@ -442,11 +442,11 @@ The script holds no secret, installs no program and uses no network. It writes h
 - If you belong to several organizations, Claude looks in your memory for the one this project uses. If no
   memory names one, it asks you once and saves the answer for later sessions.
 
-This was tested in a real Claude cloud thread on 31 December 2026: work waited for the recall, and the turn
-waited for the save.
+These hooks were tested in a real Claude cloud thread on 31 December 2026: work waited for the recall, and the
+turn waited for the save.
 
 To switch the hooks off, add the environment variable `HYPERMEMORY_HOOKS=off` to the cloud environment.
-To undo the setup, delete the script there and disconnect the connector. New sessions follow the change.
+To undo the setup, delete the lines there and disconnect the connector. New sessions follow the change.
 
 #### Kimi Code
 

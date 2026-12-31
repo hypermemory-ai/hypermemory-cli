@@ -29,9 +29,8 @@ function Install-HyperMemory {
     Write-Host "`n== Checking this computer"
     $uv = Find-Uv
     if (-not $uv) {
-        Write-Host 'uv installs HyperMemory with its own supported Python, without changing the system Python.'
-        $answer = Read-Host 'Install uv from astral.sh? [y/N]'
-        if ($answer -notmatch '^(y|yes)$') { throw 'Install uv, then run the HyperMemory installer again.' }
+        # Running this installer is the yes: uv brings a Python of its own and leaves the system's alone.
+        Write-Host 'Installing uv, which runs HyperMemory with a Python of its own.'
         $uvScript = Join-Path ([IO.Path]::GetTempPath()) ("hypermemory-uv-" + [guid]::NewGuid() + '.ps1')
         try {
             Invoke-WebRequest -UseBasicParsing -Uri 'https://astral.sh/uv/install.ps1' -OutFile $uvScript
@@ -126,8 +125,14 @@ function Install-HyperMemory {
 
     Write-Host "`n== Checking the result"
     Invoke-Checked $hm @('doctor')
-    Invoke-Checked $hm @('next-steps')
-    Write-Host "`nHyperMemory is set up. New PowerShell windows will find hm."
+    # Opens one page, the first time only. HyperMemory works here whatever comes of it.
+    if (-not $HmOnly) {
+        & $hm cloud setup --offer
+        if ($LASTEXITCODE -ne 0) { Write-Host "Claude's cloud sessions are not set up. hm cloud setup tries again." }
+    }
+    Write-Host ''
+    Write-Host 'New PowerShell windows will find hm.'
+    if (-not $HmOnly) { Invoke-Checked $hm @('next-steps') }
 }
 
 # Keeping the work inside a function means a truncated download does not partially install it.

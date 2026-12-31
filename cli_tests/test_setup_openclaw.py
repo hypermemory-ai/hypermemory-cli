@@ -208,7 +208,7 @@ class TestInstallUser:
         # The env fixture keeps every real `openclaw` off PATH, and its state dir does not exist.
         with pytest.raises(SetupError, match="OpenClaw was not found"):
             openclaw.install("user", cwd=env.tmp)
-        result = runner.invoke(app, ["setup", "all"])
+        result = runner.invoke(app, ["setup", "all", "--verbose"])
         assert result.exit_code == 0, result.output
         assert "== openclaw: skipped (not detected: no `openclaw` on PATH" in result.output
         assert "== claude (user scope)" in result.output

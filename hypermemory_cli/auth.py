@@ -45,6 +45,9 @@ from .errors import ExitCode, HyperMemoryError
 # pending sign-in for 10 minutes (browser_oauth::sessions::begin_login).
 LOGIN_TIMEOUT_SECONDS = 600.0
 
+# How long until `hm login` says what to do when no page opened. Most people are signed in before that.
+HELP_AFTER_SECONDS = 15.0
+
 SCOPES = "memory:read memory:write memory:admin"
 
 # webbrowser controllers that run inside this terminal instead of opening a
@@ -399,6 +402,11 @@ def _print_paste_instructions(url: str, redirect_uri: str) -> None:
     _say()
 
 
+def _say_how_to_go_on(url: str) -> None:
+    _say(f"No page? Open this one: {url}")
+    _say("If the last page fails to load, copy its address, paste it here and press Enter.")
+
+
 def login_pkce(
     *,
     no_browser: bool = False,
@@ -418,6 +426,7 @@ def login_pkce(
 
     reason = None if no_browser else browser_unavailable()
     server = None if no_browser or reason else _CallbackServer()
+    help_later: threading.Timer | None = None
     try:
         redirect_uri = f"http://127.0.0.1:{server.port if server else _free_loopback_port()}"
         client_id = _register_client(api_url, redirect_uri)
@@ -432,17 +441,18 @@ def login_pkce(
             _print_paste_instructions(url, redirect_uri)
             _say("Paste the URL (or the code): ", end="")
         elif _open_browser(url):
-            _say("Opened your browser to sign in. If it did not open, visit:")
-            _say(f"  {url}")
-            _say()
-            _say("Waiting for the browser... If the page you land on after signing in fails to load,")
-            _say("copy its full URL from the address bar, paste it here and press Enter.")
+            _say("Sign in to HyperMemory on the page that just opened in your browser. This continues by itself.")
+            help_later = threading.Timer(HELP_AFTER_SECONDS, _say_how_to_go_on, (url,))
+            help_later.daemon = True
+            help_later.start()
         else:
             _say("Could not open a browser; sign in from any device instead.")
             _print_paste_instructions(url, redirect_uri)
             _say("Paste the URL (or the code): ", end="")
         code = _wait_for_code(events, server, stream, state, timeout)
     finally:
+        if help_later is not None:
+            help_later.cancel()
         if server is not None:
             server.close()
 

@@ -141,3 +141,9 @@ def get(name: str) -> AgentSpec:
     if spec is None:
         raise SetupError(f"unknown agent {name!r}; expected one of {', '.join(REGISTRY)}")
     return spec
+
+
+def titles(names: list[str]) -> str:
+    """The agents as people know them: Claude Code, Codex and Hermes Agent."""
+    known = [REGISTRY[name].title if name in REGISTRY else name for name in names]
+    return " and ".join(filter(None, [", ".join(known[:-1]), *known[-1:]]))

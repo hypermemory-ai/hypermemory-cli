@@ -363,15 +363,16 @@ class TestCommands:
     def test_setup_and_uninstall_commands(self, env, api_mock):
         result = runner.invoke(app, ["setup", "claude"])
         assert result.exit_code == 0, result.output
-        assert "hm doctor" in result.stdout
+        assert result.stdout.splitlines()[-1].startswith("HyperMemory is set up in Claude Code.")
+        assert len(result.stdout.splitlines()) <= 3
         result = runner.invoke(app, ["uninstall", "claude"])
         assert result.exit_code == 0, result.output
-        assert "remove" in result.stdout
+        assert "Removed from Claude Code." in result.stdout
 
     def test_uninstall_without_install(self, env):
         result = runner.invoke(app, ["uninstall", "codex"])
         assert result.exit_code == 0
-        assert "nothing recorded for codex" in result.stdout
+        assert "Nothing to remove from Codex" in result.stdout
 
     def test_bad_target_and_scope(self, env):
         assert runner.invoke(app, ["setup", "cursor"]).exit_code != 0

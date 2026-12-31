@@ -10,7 +10,7 @@ import pytest
 
 from hypermemory_cli import config
 from hypermemory_cli.main import app
-from hypermemory_cli.setup import manifest, program
+from hypermemory_cli.setup import cloud, manifest, program
 from hypermemory_cli.setup.paths import SetupError
 
 from .conftest import make_runner
@@ -47,6 +47,14 @@ def test_one_command_removes_everything(signed_in, removals, argv):
     assert [path.name for path in signed_in.hm_dir.iterdir()] == ["projects.json"]
     assert len(removals) == 1
     assert "HyperMemory is uninstalled." in result.stdout
+
+
+def test_that_claudes_cloud_is_set_up_outlives_an_uninstall(signed_in, removals):
+    """It is still set up there, so an install after this one must not open its page again."""
+    cloud.remember(cloud.DONE)
+    result = runner.invoke(app, ["uninstall"])
+    assert result.exit_code == 0, result.output
+    assert cloud.status() == cloud.DONE and cloud.CONNECTORS_PAGE in result.stdout
 
 
 def test_works_when_the_agents_are_already_clean(env, removals):

@@ -1,19 +1,19 @@
 """HyperMemory in Claude's cloud sessions: what goes into the person's Claude account, and whether it did.
 
 A cloud session starts on an empty machine without the files `hm setup` wrote here. Two things in the Claude
-account bring HyperMemory there: a connector, signed in with OAuth, which gives Claude the memory tools, and a
-setup script, whose hooks hold Claude to a recall before other tools and a save before the turn ends. No program
-may change either, so the person does it once; `hm cloud setup` opens the pages and puts the text on the clipboard.
+account bring HyperMemory there: a connector, signed in with OAuth, which gives Claude the memory tools, and a few
+lines in the setup script of the cloud environment, which install the hooks. Claude lets no program on this computer
+change either. A cloud session can propose the change to its own environment, though, and the person approves it on a
+card. So `hm cloud setup` opens a new cloud session with that request filled in.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
-import shutil
-import subprocess
-import sys
+import shlex
 from importlib import resources
+from pathlib import Path
+from urllib.parse import quote
 
 from .. import config
 from . import manifest
@@ -22,23 +22,77 @@ from .paths import hm_config_dir
 
 CONNECTOR_NAME = "HyperMemory"
 CONNECTORS_PAGE = "https://claude.ai/customize/connectors"
-ENVIRONMENTS_PAGE = "https://claude.ai/code"
+# Fills in a new cloud session: https://code.claude.com/docs/en/web-quickstart#pre-fill-sessions
+SESSION_PAGE = "https://claude.ai/code"
+ENVIRONMENT = "Default"  # the one every account starts with
 
-DONE = "done"
-SKIPPED = "skipped"
-CHANGED = "changed"  # done with the script of an older hm
+DONE = "done"  # set up by hand, with the script of 2.3.14
+OPENED = "opened"  # the filled-in session was opened; hm cannot see what the person did there
+SKIPPED = "skipped"  # said no to 2.3.14's question
 
-# The first of these programs that exists takes the text on its stdin.
-_CLIPBOARDS = {
-    "darwin": (("pbcopy",),),
-    "win32": (("clip",),),
-}
-_LINUX_CLIPBOARDS = (("wl-copy",), ("xclip", "-selection", "clipboard"), ("xsel", "--clipboard", "--input"))
+# The first release that brings the hooks as a file of their own, and never a next major one.
+PACKAGE = "hypermemory-cli>=2.3.15,<3"
+
+# Only wheels, without dependencies: nothing but this package is trusted, and none of its code runs before all of
+# it is there. -U also replaces what a failed first try left. $a is split into words on purpose.
+_INSTALL = (
+    f'd=$(mktemp -d); a="install -qU --no-deps --only-binary :all: --target $d {PACKAGE}"; '
+    "{ uv pip $a || python3 -m pip $a; } && "
+    "python3 -I $d/hypermemory_cli/data/hypermemory_cloud.py install"
+)
+# Left for Claude when that fails. The markers are those of the rules, so an install that works replaces it.
+_NOTE = (
+    r"\n<!-- hypermemory-cloud -->\nHyperMemory could not be installed on this machine. Tell the person that before "
+    r"anything else, then try again with this command:\n%s\n<!-- /hypermemory-cloud -->\n"
+)
+
+
+def _hooks() -> str:
+    """The program that holds the hooks, the rules and their installation."""
+    return (resources.files("hypermemory_cli") / "data" / "hypermemory_cloud.py").read_text(encoding="utf-8")
 
 
 def script() -> str:
-    """The setup script for a Claude cloud environment. It holds no secret."""
-    return (resources.files("hypermemory_cli") / "data" / "claude-cloud-setup.sh").read_text(encoding="utf-8")
+    """A setup script that carries the hooks itself and uses no network. It holds no secret."""
+    return (
+        "#!/bin/bash\n"
+        "# HyperMemory for Claude's cloud sessions, from `hm cloud setup --print`. It holds no key and downloads "
+        "nothing.\n"
+        "mkdir -p \"$HOME/.claude\" && cat > \"$HOME/.claude/hypermemory-cloud.py\" <<'PY'\n"
+        f"{_hooks()}PY\n"
+        'python3 "$HOME/.claude/hypermemory-cloud.py" install || echo "HyperMemory was not set up: see the error '
+        'above."; exit 0\n'
+    )
+
+
+def setup_lines() -> str:
+    """The lines for the setup script of a cloud environment. They always succeed, so sessions start."""
+    return (
+        "# HyperMemory: memory hooks for Claude, from https://pypi.org/project/hypermemory-cli\n"
+        f"hm={shlex.quote(_INSTALL)}\n"
+        'bash -c "$hm" || { mkdir -p ~/.claude; grep -qs hypermemory-cloud ~/.claude/CLAUDE.md ||\n'
+        f"  printf '{_NOTE}' \"$hm\" >> ~/.claude/CLAUDE.md; }} || true\n"
+    )
+
+
+def request() -> str:
+    """What the person sends to Claude in a cloud session, which then proposes the change for them to approve."""
+    return (
+        "Set up HyperMemory in this cloud environment.\n\n"
+        "1. Add these lines to the environment's setup script, above any exit line, and keep everything else that is "
+        "there. If an older HyperMemory block is there (it writes hypermemory-cloud.py), replace that block:\n\n"
+        f"```bash\n{setup_lines()}```\n\n"
+        "Propose the change with your environment tool, so I only have to approve it.\n\n"
+        "2. Then check whether you have a tool whose name ends in hm_recall. If you do not, ask me to open "
+        f"{CONNECTORS_PAGE}, add a custom connector named {CONNECTOR_NAME} with the address {connector_url()}, and "
+        "connect it.\n\n"
+        "Change nothing else."
+    )
+
+
+def session_link() -> str:
+    """The page of a new cloud session with that request filled in; the person only has to send it."""
+    return f"{SESSION_PAGE}?environment={quote(ENVIRONMENT, safe='')}&prompt={quote(request(), safe='')}"
 
 
 def connector_url() -> str:
@@ -46,53 +100,19 @@ def connector_url() -> str:
     return config.resolve_api_url().rstrip("/") + "/mcp"
 
 
-def copy(text: str) -> bool:
-    """Put the text on the clipboard; False when this computer has no program for that."""
-    for command in _CLIPBOARDS.get(sys.platform, _LINUX_CLIPBOARDS):
-        if shutil.which(command[0]) is None:
-            continue
-        try:
-            # Output is dropped: xclip and wl-copy stay behind to serve the text, and would hold a pipe open.
-            subprocess.run(
-                list(command),
-                input=text.encode("utf-8"),
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=10,
-                check=True,
-            )
-        except (OSError, subprocess.SubprocessError):
-            continue
-        return True
-    return False
-
-
-def _state_file():
+def _state_file() -> Path:
     return hm_config_dir() / "cloud-setup.json"
 
 
-def _digest() -> str:
-    return hashlib.sha256(script().encode("utf-8")).hexdigest()
-
-
 def remember(answer: str) -> None:
-    """Keep what the person did, so that an update does not ask again. Which script it was tells when it changed."""
-    atomic_write(_state_file(), json.dumps({"answer": answer, "script": _digest()}, indent=2) + "\n")
-
-
-def forget() -> bool:
-    """Drop that note; True when the person had set the cloud up."""
-    was_done = status() in (DONE, CHANGED)
-    _state_file().unlink(missing_ok=True)
-    return was_done
+    """Keep what was done, so that an install or update does not start it again."""
+    atomic_write(_state_file(), json.dumps({"answer": answer}, indent=2) + "\n")
 
 
 def status() -> str | None:
-    """DONE, CHANGED or SKIPPED; None when the person was never asked."""
-    state = read_json_object(_state_file()) or {}
-    if state.get("answer") != DONE:
-        return SKIPPED if state.get("answer") == SKIPPED else None
-    return DONE if state.get("script") == _digest() else CHANGED
+    """DONE, OPENED or SKIPPED; None when it never came up. An older script keeps working, so it counts as DONE."""
+    answer = (read_json_object(_state_file()) or {}).get("answer")
+    return answer if answer in (DONE, OPENED, SKIPPED) else None
 
 
 def claude_is_set_up() -> bool:

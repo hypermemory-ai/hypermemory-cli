@@ -101,7 +101,7 @@ class TestInstall:
             "sha256_after": entry["provider"]["sha256_after"],
         }
         assert len(entry["files"]) == 5
-        assert any("start a new Hermes session" in w for w in report.warnings)
+        assert any("next Hermes session" in line for line in report.lines)
 
     def test_rerun_is_idempotent(self, env, api_mock, hermes_env):
         installer.install("hermes", "user", cwd=env.tmp)
@@ -200,10 +200,10 @@ class TestInstall:
 
 class TestCommands:
     def test_setup_and_uninstall_hermes(self, env, api_mock, hermes_env):
-        result = runner.invoke(app, ["setup", "hermes"])
+        result = runner.invoke(app, ["setup", "hermes", "--verbose"])
         assert result.exit_code == 0, result.output
         assert "== hermes (user scope)" in result.stdout
-        result = runner.invoke(app, ["uninstall", "all"])
+        result = runner.invoke(app, ["uninstall", "all", "--verbose"])
         assert result.exit_code == 0, result.output
         assert "== hermes" in result.stdout and "delete" in result.stdout
         assert not (hermes_env.home / "plugins").exists()

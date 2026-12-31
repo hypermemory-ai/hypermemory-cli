@@ -390,9 +390,9 @@ def _commit_config(entry: dict[str, Any], lay: Layout, pending: dict[str, Any]) 
 
 def _runtime_notes(report: Report, lay: Layout, *, hooks: bool) -> None:
     if hooks:
-        report.warnings.append(
-            "OpenClaw applies plugin config changes to a running Gateway (hybrid reload); otherwise they apply on the "
-            "next start. Verify with `hm doctor` or `openclaw plugins inspect hypermemory-cli --runtime`."
+        report.add(
+            "load    OpenClaw applies plugin config changes to a running Gateway (hybrid reload); otherwise on the "
+            "next start. Verify with `hm doctor` or `openclaw plugins inspect hypermemory-cli --runtime`"
         )
         if lay.scope == "project":
             report.warnings.append(

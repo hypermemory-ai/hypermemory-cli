@@ -9,7 +9,7 @@ import json
 import pytest
 
 from hypermemory_cli.main import app
-from hypermemory_cli.setup import content, doctor, next_steps
+from hypermemory_cli.setup import cloud, content, doctor, next_steps
 from hypermemory_cli.setup.paths import layout
 
 from .conftest import make_runner
@@ -65,33 +65,42 @@ def test_doctor_fails_when_codex_would_ask_every_time(env, api_mock):
     assert check.status == "fail" and "rerun hm setup" in check.detail
 
 
-def test_setup_ends_with_the_steps_for_the_agents_it_set_up(env, api_mock):
+def _lines() -> list[str]:
+    return next_steps.lines(checked=True)
+
+
+def test_setup_ends_with_one_sentence_and_only_what_the_person_must_do(env, api_mock):
     env.codex.mkdir()
-    output = _setup("claude", "codex").stdout
-    steps = output[output.index("What you need to do now") :]
-    assert "Claude\n  1. Quit Claude completely" in steps
-    assert "Settings > Hooks in the ChatGPT app" in steps
-    assert "Hermes" not in steps and "Kimi" not in steps
+    cloud.remember(cloud.DONE)
+    assert _setup("claude", "codex").stdout.splitlines() == [
+        next_steps.CODEX_APPROVE,
+        "HyperMemory is set up in Claude Code. Every new conversation has it.",
+    ]
+
+
+def test_nobody_is_told_to_restart_claude(env, api_mock):
+    text = _setup("claude").stdout.lower()
+    assert "restart" not in text and "quit" not in text
 
 
 def test_approved_codex_hooks_are_not_asked_for_again(env, api_mock):
     env.codex.mkdir()
     _setup("codex")
-    assert next_steps._CODEX_APPROVE in "\n".join(next_steps.lines())
+    assert _lines() == [next_steps.CODEX_APPROVE, "Then HyperMemory works in every new Codex conversation."]
     approve_codex_hooks(env)
-    text = "\n".join(next_steps.lines())
-    assert next_steps._CODEX_APPROVE not in text and "already approved" in text
+    assert _lines() == ["HyperMemory works in Codex. Every new conversation has it."]
 
 
-def test_the_installer_shows_the_steps_itself_at_the_very_end(env, api_mock, monkeypatch):
+def test_the_installer_ends_with_it_after_its_own_check(env, api_mock, monkeypatch):
     monkeypatch.setenv("HYPERMEMORY_INSTALLER", "1")
-    assert "What you need to do now" not in _setup("claude").stdout
+    assert _setup("claude").stdout == ""
     result = runner.invoke(app, ["next-steps"])
-    assert result.exit_code == 0 and "What you need to do now" in result.stdout
+    assert result.exit_code == 0
+    assert result.stdout.splitlines()[-1] == "HyperMemory works in Claude Code. Every new conversation has it."
 
 
-def test_a_dry_run_and_an_empty_computer_have_no_steps(env, api_mock):
-    assert "What you need to do now" not in _setup("claude", "--dry-run").stdout
+def test_a_dry_run_and_an_empty_computer_end_without_it(env, api_mock):
+    assert "HyperMemory is set up" not in _setup("claude", "--dry-run").stdout
     result = runner.invoke(app, ["next-steps"])
     assert result.exit_code == 0 and result.stdout == ""
 
@@ -127,9 +136,9 @@ def test_hooks_of_an_older_setup_get_their_names_and_need_a_new_approval(env, ap
     older["hooks"]["Stop"].insert(0, graft)
     path.write_text(json.dumps(older))
     approve_codex_hooks(env)
-    assert "already approved" in "\n".join(next_steps.lines())
+    assert next_steps.CODEX_APPROVE not in _lines()
     output = _setup("codex").stdout
-    assert next_steps._CODEX_APPROVE in output
+    assert next_steps.CODEX_APPROVE in output
     updated = json.loads(path.read_text())
     assert updated["hooks"]["Stop"].pop(0) == graft  # other tools' hooks stay as they are, in their place
     assert updated == json.loads(current)

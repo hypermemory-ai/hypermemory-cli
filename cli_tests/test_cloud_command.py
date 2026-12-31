@@ -1,10 +1,11 @@
-"""`hm cloud setup`: the walk through the Claude account, the offer during an install, and what remembers it."""
+"""`hm cloud setup`: the page it opens, once during an install, and what remembers it."""
 
 # ruff: noqa: F811  (pytest fixtures are imported from setup_env)
 
 from __future__ import annotations
 
 import json
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
@@ -22,17 +23,22 @@ runner = make_runner()
 
 @pytest.fixture
 def desk(env, monkeypatch):
-    """A person at a terminal, with a browser and a clipboard that record what they get."""
-    done: list[tuple[str, str]] = []
-    monkeypatch.setattr(command, "_can_ask", lambda: True)
+    """A person at a terminal, with a browser that records what it opens. Nobody answers anything."""
+    opened: list[str] = []
+
+    def asked(*arguments, **_options):
+        raise AssertionError(f"asked: {arguments}")
+
+    for name in ("typer.confirm", "typer.prompt", "builtins.input"):
+        monkeypatch.setattr(name, asked)
+    monkeypatch.setattr(command, "_person_is_here", lambda: True)
     monkeypatch.setattr(auth, "browser_unavailable", lambda *_: None)
-    monkeypatch.setattr(auth, "_open_browser", lambda url: done.append(("open", url)) or True)
-    monkeypatch.setattr(cloud, "copy", lambda text: done.append(("copy", text)) or True)
-    return done
+    monkeypatch.setattr(auth, "_open_browser", lambda url: opened.append(url) or True)
+    return opened
 
 
-def _run(*arguments: str, answers: str = ""):
-    result = runner.invoke(app, ["cloud", "setup", *arguments], input=answers)
+def _run(*arguments: str):
+    result = runner.invoke(app, ["cloud", "setup", *arguments])
     assert result.exit_code == 0, result.output
     return result
 
@@ -43,94 +49,73 @@ def test_print_gives_exactly_the_script_and_touches_nothing(desk):
     assert cloud.status() is None
 
 
-def test_the_connector_comes_first_then_the_script(desk):
-    result = _run(answers="\n" * 4)
-    assert desk == [
-        ("copy", f"{API}/mcp"),
-        ("open", cloud.CONNECTORS_PAGE),
-        ("copy", cloud.script()),
-        ("open", cloud.ENVIRONMENTS_PAGE),
-    ]
-    assert f"{API}/mcp" in result.stdout and "Name it HyperMemory" in result.stdout
-    assert "HYPERMEMORY_HOOKS=off" in result.stdout
-    assert cloud.status() == cloud.DONE
+def test_it_opens_one_page_with_the_request_filled_in(desk):
+    result = _run()
+    (link,) = desk
+    page, query = link.split("?")
+    fields = parse_qs(query, strict_parsing=True)
+    assert page == "https://claude.ai/code" and set(fields) == {"environment", "prompt"}
+    assert fields["environment"] == ["Default"]
+    (request,) = fields["prompt"]
+    assert request == cloud.request()
+    assert cloud.setup_lines() in request  # exactly the lines, whatever the encoding does
+    assert f"{API}/mcp" in request and cloud.CONNECTORS_PAGE in request
+    assert len(result.stdout.splitlines()) == 1 and "press Send" in result.stdout
+    assert cloud.status() == cloud.OPENED
 
 
-def test_without_a_browser_or_clipboard_it_says_what_to_do(desk, monkeypatch):
+def test_without_a_browser_it_prints_the_request(desk, monkeypatch):
     monkeypatch.setattr(auth, "browser_unavailable", lambda *_: "no display is available")
-    monkeypatch.setattr(cloud, "copy", lambda _: False)
-    result = _run(answers="\n" * 4)
-    assert "Open this page in your browser" in result.stdout and "hm cloud setup --print" in result.stdout
-    assert "clipboard" not in result.stdout
+    assert cloud.request() in _run().stdout
+    assert desk == [] and cloud.status() is None
 
 
-def test_with_nobody_there_it_prints_what_to_enter(env):
+def test_with_nobody_there_it_prints_it_as_data(env):
     data = json.loads(_run().stdout)
     assert data["connector"] == {"name": "HyperMemory", "url": f"{API}/mcp"}
-    assert data["setup_script"] == cloud.script()
+    assert data["setup_lines"] == cloud.setup_lines() and data["session_link"] == cloud.session_link()
     assert cloud.status() is None
 
 
-def test_the_offer_comes_once(desk, api_mock):
+def test_an_install_opens_it_once(desk, api_mock):
     assert _run("--offer").stdout == ""  # HyperMemory is not in Claude here
-    assert runner.invoke(app, ["setup", "claude"]).exit_code == 0
-    assert "Skipped" in _run("--offer", answers="n\n").stdout
-    assert desk == []
+    runner.invoke(app, ["setup", "claude"])
+    assert "press Send" in _run("--offer").stdout
     assert _run("--offer").stdout == ""
-    assert cloud.status() == cloud.SKIPPED
+    assert len(desk) == 1
 
 
-def test_stopping_halfway_counts_as_skipped(desk, api_mock):
+@pytest.mark.parametrize("answer", ["done", "skipped"])
+def test_an_answer_given_to_an_older_version_still_counts(desk, api_mock, answer):
+    """2.3.14 also kept which script it was. An older one keeps working, so nobody is sent back."""
     runner.invoke(app, ["setup", "claude"])
-    assert "Skipped" in _run("--offer", answers="y\n\n").stdout  # the input ends at the second page
-    assert cloud.status() == cloud.SKIPPED
+    env_file = cloud._state_file()
+    env_file.write_text(json.dumps({"answer": answer, "script": "0" * 64}))
+    assert _run("--offer").stdout == "" and desk == []
+    assert "cloud" not in "\n".join(next_steps.lines(checked=True))
 
 
-def test_a_changed_script_is_offered_again(desk, api_mock, monkeypatch):
-    runner.invoke(app, ["setup", "claude"])
-    _run("--offer", answers="\n" * 5)
-    assert cloud.status() == cloud.DONE
-    monkeypatch.setattr(cloud, "script", lambda: "newer")
-    assert "has changed" in _run("--offer", answers="n\n").stdout
-
-
-def test_nobody_is_asked_without_a_terminal(env, api_mock):
+def test_an_install_with_nobody_there_opens_nothing(env, api_mock, monkeypatch):
+    monkeypatch.setattr(auth, "_open_browser", lambda url: pytest.fail(f"opened {url}"))
     runner.invoke(app, ["setup", "claude"])
     assert _run("--offer").stdout == ""
     assert cloud.status() is None
 
 
-def test_doctor_and_the_next_steps_follow_it(env, api_mock, monkeypatch):
+def test_doctor_and_the_end_of_an_install_follow_it(env, api_mock):
     api_mock.get(f"{API}/health").mock(return_value=httpx.Response(200, text="ok"))
     runner.invoke(app, ["setup", "claude"])
 
-    def check() -> str:
-        return {check.name: check.status for check in doctor.run(env.tmp)}["claude cloud"]
+    def check() -> doctor.Check:
+        return {check.name: check for check in doctor.run(env.tmp)}["claude cloud"]
 
-    assert check() == "skip" and "hm cloud setup" in "\n".join(next_steps.lines())
+    assert check().status == "skip" and next_steps.CLOUD in next_steps.lines(checked=True)
+    cloud.remember(cloud.OPENED)
+    # hm cannot see whether the person pressed Send, so it does not call that a pass.
+    assert check().status == "skip" and "press Send" in check().detail
+    assert next_steps.CLOUD not in next_steps.lines(checked=True)
     cloud.remember(cloud.DONE)
-    assert check() == "pass" and "hm cloud setup" not in "\n".join(next_steps.lines())
-    monkeypatch.setattr(cloud, "script", lambda: "newer")
-    assert check() == "warn" and "hm cloud setup" in "\n".join(next_steps.lines())
-
-
-def test_forgetting_says_whether_it_was_set_up(env):
-    assert cloud.forget() is False
-    cloud.remember(cloud.DONE)
-    assert cloud.forget() is True and cloud.status() is None
-
-
-def test_copy_uses_the_first_program_that_works(env, monkeypatch):
-    monkeypatch.setattr(cloud.sys, "platform", "linux")
-    folder = env.tmp / "bin"
-    monkeypatch.setenv("PATH", f"{folder}:/usr/bin:/bin")
-    assert cloud.copy("x") is False
-    (folder / "wl-copy").write_text("#!/bin/sh\nexit 1\n")
-    (folder / "xclip").write_text(f'#!/bin/sh\ncat > "{env.tmp}/clipboard"\n')
-    for name in ("wl-copy", "xclip"):
-        (folder / name).chmod(0o755)
-    assert cloud.copy("héllo") is True
-    assert (env.tmp / "clipboard").read_text(encoding="utf-8") == "héllo"
+    assert check().status == "pass"
 
 
 def test_claude_here_is_told_to_leave_the_connectors_tools_alone():

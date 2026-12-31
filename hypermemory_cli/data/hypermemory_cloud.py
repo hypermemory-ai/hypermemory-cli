@@ -1,7 +1,5 @@
-#!/bin/bash
-# HyperMemory for Claude cloud sessions, from `hm cloud setup`: hooks that require a recall before other tools and a save before a turn
-# ends. It holds no key and downloads nothing: Claude uses the connector on your Claude account. Always exits 0, so sessions still start.
-mkdir -p "$HOME/.claude" && cat > "$HOME/.claude/hypermemory-cloud.py" <<'PY'
+# HyperMemory in Claude's cloud sessions: hooks that require a recall before other tools and a save before a turn ends.
+# Needs only Python's standard library. `install` sets it up; Claude Code runs the installed copy for each hook.
 import html, json, os, re, shutil, sys
 BASE, LINK = os.path.expanduser("~/.claude"), "https://claude.ai/customize/connectors"
 TOOL = re.compile(r"mcp__.+__(hm_[a-z_]+)$")  # the connector can have any name, so tools are known by what follows it
@@ -26,7 +24,7 @@ Its tools end in hm_recall, hm_store and so on. Hooks enforce these steps.
    or rule, then hm_timeline_write once with one or two sentences. Then write a short closing line.
 If no hm_recall tool exists, tell the person that the HyperMemory connector is not connected, and give {LINK}.
 Only a greeting or thanks needs no recall and no save."""
-def install():  # adds the hooks to settings.json and the rules to CLAUDE.md; keeps everything else, and can run again
+def install():  # puts this file, its hooks and the rules in place; keeps everything else, and can run again
     path, command = BASE + "/settings.json", 'python3 "$HOME/.claude/hypermemory-cloud.py" || exit 0'
     settings = json.load(open(path)) if os.path.exists(path) else {}
     for event in "UserPromptSubmit PreToolUse PostToolUse PostToolUseFailure Stop".split():
@@ -36,9 +34,14 @@ def install():  # adds the hooks to settings.json and the rules to CLAUDE.md; ke
             {**only, "hooks": [{"type": "command", "command": command, "timeout": 10}]}]
     rules, a, z = BASE + "/CLAUDE.md", "\n<!-- hypermemory-cloud -->", "<!-- /hypermemory-cloud -->"
     text = re.sub(re.escape(a) + ".*?" + re.escape(z) + "\n?", "", open(rules).read() if os.path.exists(rules) else "", flags=re.S)
-    for name, body in ((path, json.dumps(settings, indent=2)), (rules, f"{text}{a}\n{RULES}\n{z}\n")):
-        with open(name + ".new", "w") as out: out.write(body)
-        os.replace(out.name, name)
+    files = {BASE + "/hypermemory-cloud.py": open(__file__).read(), path: json.dumps(settings, indent=2), rules: f"{text}{a}\n{RULES}\n{z}\n"}
+    os.makedirs(BASE, exist_ok=True)
+    try:  # all are written in full before the first one is put in place, so a full disk changes nothing
+        for name, body in files.items():
+            with open(name + ".new", "w") as out: out.write(body)
+        for name in files: os.replace(name + ".new", name)
+    finally:
+        for name in files: os.path.exists(name + ".new") and os.remove(name + ".new")
     print("HyperMemory hooks and rules are installed for Claude.")
 def hook(p):  # what happened in this turn is kept as empty files, which hooks running side by side cannot overwrite
     if os.environ.get("HYPERMEMORY_HOOKS") == "off": return  # the off switch: a variable on the cloud environment
@@ -96,5 +99,3 @@ def hook(p):  # what happened in this turn is kept as empty files, which hooks r
             f"closing line. If there are no HyperMemory tools, tell the person to connect them at {LINK}"}))
 try: install() if sys.argv[1:] == ["install"] else hook(json.load(sys.stdin))
 except Exception as error: print(f"HyperMemory hook: {error!r}", file=sys.stderr); sys.exit(1)  # exit 1 blocks nothing
-PY
-python3 "$HOME/.claude/hypermemory-cloud.py" install || echo "HyperMemory was not set up: see the error above."; exit 0

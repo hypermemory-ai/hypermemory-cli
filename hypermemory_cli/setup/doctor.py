@@ -352,8 +352,9 @@ def _cloud_check() -> Check:
     status = cloud.status()
     if status == cloud.DONE:
         return Check("claude cloud", "pass", "you set it up with `hm cloud setup` (hm cannot see your Claude account)")
-    if status == cloud.CHANGED:
-        return Check("claude cloud", "warn", "its setup script has changed; run `hm cloud setup` and paste the new one")
+    if status == cloud.OPENED:
+        detail = "hm opened the page that sets it up; if you did not press Send there, run `hm cloud setup`"
+        return Check("claude cloud", "skip", detail)
     return Check("claude cloud", "skip", "not set up (run `hm cloud setup`)")
 
 

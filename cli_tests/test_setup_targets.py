@@ -38,7 +38,7 @@ def _fake_binary(env, name: str) -> None:
 
 def _summary(stdout: str) -> dict[str, str]:
     """agent -> status from the summary table at the end of the output."""
-    lines = stdout.split("\nSummary\n", 1)[1].split("\n== ")[0].split("\nRun `hm doctor`")[0].splitlines()
+    lines = stdout.split("\nSummary\n", 1)[1].split("\n== ")[0].splitlines()
     return {line.split()[0]: line.split()[1] for line in lines if line.startswith("  ")}
 
 
@@ -110,7 +110,7 @@ def test_setup_all_dry_run_sets_up_detected_agents_and_skips_codex(machine):
 
 def test_setup_all_and_uninstall_all_round_trip(machine):
     before = _snapshot(machine.home, machine.hermes_fake.home)
-    result = runner.invoke(app, ["setup", "all"])
+    result = runner.invoke(app, ["setup", "all", "--verbose"])
     assert result.exit_code == 0, result.output
     assert _summary(result.stdout) == {
         "claude": "ok",
@@ -119,13 +119,13 @@ def test_setup_all_and_uninstall_all_round_trip(machine):
         "kimi": "ok",
         "openclaw": "ok",
     }
-    assert "Run `hm doctor` to verify" in result.stdout
+    assert "HyperMemory is set up in Claude Code, Hermes Agent, Kimi Code and OpenClaw." in result.stdout
     recorded = {entry["agent"] for entry in manifest.load()["installs"].values()}
     assert recorded == {"claude", "hermes", "kimi", "openclaw"}
     assert (machine.claude / "settings.json").exists() and (machine.kimi / "config.toml").exists()
     assert not machine.codex.exists()
 
-    result = runner.invoke(app, ["uninstall", "all"])
+    result = runner.invoke(app, ["uninstall", "all", "--verbose"])
     assert result.exit_code == 0, result.output
     assert "== codex" not in result.stdout
     assert _summary(result.stdout) == {"claude": "ok", "hermes": "ok", "kimi": "ok", "openclaw": "ok"}
@@ -141,7 +141,7 @@ def test_setup_all_and_uninstall_all_round_trip(machine):
 def test_setup_all_continues_past_a_failing_agent(env, api_mock):
     # Hermes's home exists, so it is detected, but `hermes` is not on PATH: its setup fails.
     env.hermes.mkdir()
-    result = runner.invoke(app, ["setup", "all"])
+    result = runner.invoke(app, ["setup", "all", "--verbose"])
     assert result.exit_code == 1, result.output
     assert "hermes: hermes is not on PATH" in result.stderr
     assert _summary(result.stdout) == {
@@ -152,7 +152,6 @@ def test_setup_all_continues_past_a_failing_agent(env, api_mock):
         "openclaw": "skipped",
     }
     assert (env.claude / "settings.json").exists() and (env.codex / "hooks.json").exists()
-    assert "Run `hm doctor` to verify" not in result.stdout
 
 
 def test_setup_all_skips_agents_that_cannot_take_the_options(machine):
@@ -175,7 +174,7 @@ def test_setup_all_project_scope_runs_project_capable_agents(machine, monkeypatc
 def test_setup_all_with_nothing_detected_fails(env, api_mock):
     for fake in ("claude", "codex"):
         (env.tmp / "bin" / fake).unlink()
-    result = runner.invoke(app, ["setup", "all"])
+    result = runner.invoke(app, ["setup", "all", "--verbose"])
     assert result.exit_code == 1, result.output
     assert set(_summary(result.stdout).values()) == {"skipped"}
     assert "No supported agent was detected" in result.stderr
@@ -202,7 +201,7 @@ def test_a_single_target_prints_no_summary(env, api_mock):
 
 
 def test_named_targets_continue_past_a_failure(env, api_mock):
-    result = runner.invoke(app, ["setup", "hermes", "codex"])  # no `hermes` on PATH
+    result = runner.invoke(app, ["setup", "hermes", "codex", "--verbose"])  # no `hermes` on PATH
     assert result.exit_code == 1, result.output
     assert _summary(result.stdout) == {"hermes": "failed", "codex": "ok"}
     assert (env.codex / "hooks.json").exists()
@@ -241,7 +240,7 @@ def test_uninstall_all_removes_only_what_the_manifest_records(env, api_mock):
 
 def test_uninstall_several_named_agents(env, api_mock):
     assert runner.invoke(app, ["setup", "claude", "codex"]).exit_code == 0
-    result = runner.invoke(app, ["uninstall", "codex", "claude", "kimi"])
+    result = runner.invoke(app, ["uninstall", "codex", "claude", "kimi", "--verbose"])
     assert result.exit_code == 0, result.output
     assert _summary(result.stdout) == {"codex": "ok", "claude": "ok", "kimi": "ok"}
     assert "nothing recorded for kimi" in result.stdout
@@ -253,7 +252,7 @@ def test_uninstall_all_in_one_scope(env, api_mock, monkeypatch):
     assert runner.invoke(app, ["setup", "claude"]).exit_code == 0
     monkeypatch.chdir(repo)
     assert runner.invoke(app, ["setup", "codex", "--scope", "project"]).exit_code == 0
-    result = runner.invoke(app, ["uninstall", "all", "--scope", "project"])
+    result = runner.invoke(app, ["uninstall", "all", "--scope", "project", "--verbose"])
     assert result.exit_code == 0, result.output
     assert "== codex" in result.stdout and "== claude" not in result.stdout
     assert {entry["agent"] for entry in manifest.load()["installs"].values()} == {"claude"}
@@ -264,7 +263,7 @@ def test_uninstall_all_reports_an_agent_this_hm_does_not_know(env, api_mock):
     data = manifest.load()
     data["installs"]["cursor:user:/x"] = {"agent": "cursor", "scope": "user", "base": "/x", "files": {}, "dirs": []}
     manifest.manifest_path().write_text(json.dumps(data))
-    result = runner.invoke(app, ["uninstall", "all"])
+    result = runner.invoke(app, ["uninstall", "all", "--verbose"])
     assert result.exit_code == 1, result.output
     assert _summary(result.stdout) == {"claude": "ok", "cursor": "failed"}
     assert "an agent this hm does not know" in result.stderr

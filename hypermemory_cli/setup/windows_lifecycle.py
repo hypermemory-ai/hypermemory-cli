@@ -39,6 +39,7 @@ def start(
     encoded_payload = base64.b64encode(payload.encode("utf-8")).decode("ascii")
     script = r'''
 $ErrorActionPreference = 'Stop'
+$succeeded = $false
 $data = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('PAYLOAD')) | ConvertFrom-Json
 function Write-Status([string]$message) {
     [Console]::WriteLine($message)
@@ -69,8 +70,7 @@ try {
         $ErrorActionPreference = 'Continue'
         $upToDate = $false
         if ($data.interactive -and -not ($data.update -and $index -eq 0)) {
-            # Keep stdin and stdout attached to the console so confirmations
-            # from agent setup are visible and can be answered.
+            # Keep stdin and stdout attached to the console, so the person can follow it.
             & $exe @argv
         } else {
             & $exe @argv 2>&1 | ForEach-Object {
@@ -87,12 +87,20 @@ try {
         $index++
     }
     Write-Status 'HyperMemory lifecycle operation completed.'
+    $succeeded = $true
 } catch {
     Write-Status ("HyperMemory lifecycle operation failed: " + $_.Exception.Message)
 } finally {
     if ($data.interactive) {
-        [Console]::WriteLine("See $($data.log) for the full log. Press Enter to close this window.")
-        [void][Console]::ReadLine()
+        if ($succeeded) {
+            # Long enough to read the result; the log keeps all of it.
+            [Console]::WriteLine("Done. This window closes by itself. The full log: $($data.log)")
+            Start-Sleep -Seconds 10
+        } else {
+            # A failure stays on the screen until the person has seen it.
+            [Console]::WriteLine("See $($data.log) for the full log. Press Enter to close this window.")
+            [void][Console]::ReadLine()
+        }
     }
 }
 '''.replace("PAYLOAD", encoded_payload)

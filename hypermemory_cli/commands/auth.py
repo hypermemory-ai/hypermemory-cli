@@ -130,7 +130,7 @@ def login(
     if output.json_mode():
         output.emit({"status": "logged_in", "auth_type": "oauth", "credential_store": store})
     else:
-        err.print(f"[green]Logged in successfully.[/green] Tokens stored in {_store_label(store)}.")
+        err.print("[green]Signed in.[/green]")
         if had_key:
             err.print("The API key stored before was removed; it would have overridden this sign-in.")
 

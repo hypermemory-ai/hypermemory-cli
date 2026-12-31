@@ -302,7 +302,7 @@ def install(scope: str, *, cwd: Path, hooks: bool = True, dry_run: bool = False)
     data["installs"][key] = entry
     manifest.save(data)
     report.add(f"record  {key} in {manifest.manifest_path()}")
-    report.warnings.append("start a new Hermes session to load the provider")
+    report.add("load    the provider with the next Hermes session")
     return report
 
 

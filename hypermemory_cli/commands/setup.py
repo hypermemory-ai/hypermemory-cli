@@ -14,7 +14,7 @@ from rich.markup import escape
 
 from .. import __version__, config, output
 from ..setup import AGENTS, HOOK_AGENTS, SCOPES, manifest
-from ..setup.agents import REGISTRY
+from ..setup.agents import REGISTRY, titles
 from ..setup.paths import SetupError, hm_config_dir
 from . import app, err
 
@@ -31,8 +31,35 @@ _TARGETS_HELP = f"One or more of {', '.join(AGENTS)}; or all."
 @dataclass
 class _Outcome:
     agent: str
-    status: str  # ok, skipped, kept (the person chose to keep the plugin), failed
+    status: str  # ok, skipped, failed
     detail: str
+
+
+class _Details:
+    """What only matters when something fails, or to a person who asked for it with --verbose or --dry-run."""
+
+    def __init__(self, *, shown: bool) -> None:
+        self._shown = shown
+        self._kept: list[str] = []
+
+    def add(self, line: str) -> None:
+        if self._shown:
+            typer.echo(line)
+        else:
+            self._kept.append(line)
+
+    def reveal(self) -> None:
+        """Show what was kept back, because it explains a failure."""
+        for line in self._kept:
+            typer.echo(line, err=True)
+        self._kept.clear()
+
+    def forget(self) -> None:
+        """Drop what was kept back: it went well."""
+        self._kept.clear()
+
+
+_Verbose = Annotated[bool, typer.Option("--verbose", "-v", help="Show every file and setting that changes.")]
 
 
 def _targets(targets: list[str]) -> tuple[list[str], bool]:
@@ -60,15 +87,15 @@ def _first_line(text: str) -> str:
     return text.strip().splitlines()[0] if text.strip() else text
 
 
-def _print_report(report: Report) -> None:
+def _print_report(report: Report, details: _Details) -> None:
     for line in report.lines:
-        typer.echo(f"  {line}")
+        details.add(f"  {line}")
     for warning in report.warnings:
         typer.echo(f"  note: {warning}")
 
 
-def _skip(outcomes: list[_Outcome], agent: str, reason: str) -> None:
-    typer.echo(f"== {agent}: skipped ({reason})")
+def _skip(outcomes: list[_Outcome], agent: str, reason: str, details: _Details) -> None:
+    details.add(f"== {agent}: skipped ({reason})")
     outcomes.append(_Outcome(agent, "skipped", reason))
 
 
@@ -89,87 +116,89 @@ def _plugin_of(agent: str) -> tuple[ModuleType, str] | None:
     return {"claude": (claude_plugin, "Claude"), "codex": (codex_plugin, "Codex")}.get(agent)
 
 
-def _find_plugin(module: ModuleType, title: str, scope: str) -> list[Existing]:
-    """The plugin, connector and leftovers in this agent, listed for the person."""
+def _find_plugin(module: ModuleType, title: str, scope: str, details: _Details) -> list[Existing]:
+    """The plugin, connector and leftovers in this agent."""
     findings = module.find(scope, Path.cwd())
     for note in findings.notes:
-        typer.echo(f"  note: {note}")
+        details.add(f"  note: {note}")
     if findings.existing:
-        typer.echo(f"  HyperMemory is already in {title}:")
+        details.add(f"  HyperMemory is already in {title}:")
         for item in findings.existing:
-            typer.echo(f"    {item.describe()}")
+            details.add(f"    {item.describe()}")
     return findings.existing
 
 
-def _ask_to_replace(agent: str, scope: str, *, dry_run: bool) -> list[Existing] | None:
-    """What to remove from this agent once the CLI is in place; None when the person keeps it."""
-    from ..setup.claude_plugin import named
-
+def _find_replaced(agent: str, scope: str, details: _Details) -> list[Existing]:
+    """What the CLI takes the place of in this agent: with both, every message is recalled and saved twice."""
     found = _plugin_of(agent)
     if found is None:
         return []
-    module, title = found
-    existing = _find_plugin(module, title, scope)
-    if not existing:
-        return []
-    question = f"Do you want to completely remove {named(existing)} from {title} and install the CLI?"
-    if dry_run:
-        typer.echo(f"  would ask: {question}")
-        return []
-    if not _can_ask():
-        raise SetupError(
-            f"HyperMemory is already in {title}, and whether to replace it is for the person to decide. "
-            f"Run `hm setup {agent}` in a terminal and answer the question"
-        )
-    # No default: only an explicit yes removes anything.
-    return existing if typer.confirm(f"  {question}", default=None) else None
+    # A plugin's saved data does no harm and nothing brings it back, so nobody loses it without being asked.
+    return [item for item in _find_plugin(*found, scope, details) if item.kind != "data"]
 
 
-def _remove_one(module: ModuleType, item: Existing) -> str | None:
+def _remove_one(module: ModuleType, item: Existing, details: _Details) -> str | None:
     """Remove one thing and say so; the problem when it stays."""
     try:
         lines = module.remove(item)
     except (SetupError, OSError) as exc:
         return f"{item.describe()}: {exc}"
     for line in lines:
-        typer.echo(f"  {line}")
+        details.add(f"  {line}")
     return None
 
 
-def _remove_from(agent: str, existing: list[Existing]) -> list[str]:
+def _remove_from(agent: str, existing: list[Existing], details: _Details) -> list[str]:
     """Remove everything; one that stays does not keep the others. The problems with those that stay."""
     found = _plugin_of(agent)
     if found is None:
         return []
-    return [problem for item in existing if (problem := _remove_one(found[0], item)) is not None]
+    return [problem for item in existing if (problem := _remove_one(found[0], item, details)) is not None]
 
 
-def _setup_one(name: str, scope: str, *, hooks: bool, dry_run: bool) -> _Outcome:
+def _say_replaced(agent: str, existing: list[Existing]) -> None:
+    """The one line about it that everyone sees. Each project file that changed is named: others may share it."""
+    from ..setup.claude_plugin import named
+
+    if {item.kind for item in existing} <= {"instructions", "helper"}:
+        typer.echo(f"Removed {named(existing)} in {REGISTRY[agent].title}: hm does its job now.")
+        return
+    projects = sorted({str(item.folder) for item in existing if item.scope == "project" and item.folder})
+    where = f" (also in {', '.join(projects)})" if projects else ""
+    typer.echo(
+        f"Replaced {named(existing)} in {REGISTRY[agent].title}{where}, so nothing is saved twice. "
+        f"To undo: run `hm uninstall {agent}`, then add it again there."
+    )
+
+
+def _setup_one(name: str, scope: str, *, hooks: bool, dry_run: bool, details: _Details) -> _Outcome:
     """Set up one agent. The plugin goes only after the CLI that replaces it is installed."""
+    from ..setup.claude_plugin import named
     from ..setup.installer import install
 
-    replaced = _ask_to_replace(name, scope, dry_run=dry_run)
-    if replaced is None:
-        typer.echo("  Nothing was changed: it keeps the plugin or connector it has, and the CLI is not set up in it.")
-        return _Outcome(name, "kept", "you chose to keep what it has")
-    _print_report(install(name, scope, cwd=Path.cwd(), hooks=hooks, dry_run=dry_run))
-    problems = _remove_from(name, replaced)
-    if problems:
-        raise SetupError(
-            "the CLI is installed, but this is still there, so messages may be recalled and saved twice: "
-            + "; ".join(problems)
-        )
+    replaced = _find_replaced(name, scope, details)
+    _print_report(install(name, scope, cwd=Path.cwd(), hooks=hooks, dry_run=dry_run), details)
+    if replaced and dry_run:
+        details.add(f"  would remove {named(replaced)}, because the CLI does its job")
+    elif replaced:
+        problems = _remove_from(name, replaced, details)
+        if problems:
+            raise SetupError(
+                "the CLI is installed, but this is still there, so messages may be recalled and saved twice: "
+                + "; ".join(problems)
+            )
+        _say_replaced(name, replaced)
     return _Outcome(name, "ok", f"{scope} scope{', dry run' if dry_run else ''}")
 
 
-def _summary(outcomes: list[_Outcome]) -> None:
+def _summary(outcomes: list[_Outcome], details: _Details) -> None:
     if len(outcomes) < 2:
         return
     width = max(len(o.agent) for o in outcomes)
-    typer.echo("")
-    typer.echo("Summary")
+    details.add("")
+    details.add("Summary")
     for outcome in outcomes:
-        typer.echo(f"  {outcome.agent.ljust(width)}  {outcome.status.ljust(7)}  {outcome.detail}")
+        details.add(f"  {outcome.agent.ljust(width)}  {outcome.status.ljust(7)}  {outcome.detail}")
 
 
 @app.command(
@@ -209,16 +238,15 @@ def _summary(outcomes: list[_Outcome]) -> None:
   Every write is recorded in ~/.config/hypermemory/setup-manifest.json; `hm uninstall` removes exactly those.
 
 [bold]Replaces[/bold]
-  claude, codex: people use either the HyperMemory plugin or MCP connector, or this CLI. When one is already
-  there, setup lists it and asks, yes or no, whether to remove it completely and install the CLI.
-  No changes nothing. Without a terminal to ask at, setup stops and changes nothing.
+  claude, codex: use either the HyperMemory plugin or MCP connector, or this CLI. When one is already
+  there, setup installs the CLI, removes the other and says so in one line, with how to undo it.
 
   Other hooks are never touched.
 
 [bold]Examples[/bold]
   hm setup claude
   hm setup claude hermes kimi
-  hm setup all --dry-run
+  hm setup all --dry-run    # list every change, and make none
   hm setup codex --scope project
   hm setup all --scope project""",
 )
@@ -227,68 +255,67 @@ def setup(
     scope: Annotated[str, typer.Option("--scope", help="user (global) or project (current git repo).")] = "user",
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Print planned changes; write nothing.")] = False,
     no_hooks: Annotated[bool, typer.Option("--no-hooks", help="Skip the hook shim and hook entries.")] = False,
+    verbose: _Verbose = False,
 ) -> None:
     """Set up HyperMemory in your agents: Claude Code, Codex, Hermes, Kimi Code, OpenClaw."""
     _scope(scope)
     names, every = _targets(targets)
     outcomes: list[_Outcome] = []
+    details = _Details(shown=verbose or dry_run)
     for name in names:
         spec = REGISTRY[name]
         found = spec.detect() if every else None
         if every and found is None:
-            _skip(outcomes, name, spec.not_detected())
+            _skip(outcomes, name, spec.not_detected(), details)
             continue
         problem = spec.unsupported(scope, hooks=not no_hooks)
         if problem is not None:
             if every:
-                _skip(outcomes, name, problem)
+                _skip(outcomes, name, problem, details)
             else:
                 _fail(outcomes, name, problem)
             continue
-        typer.echo(f"== {name} ({scope} scope){' [dry run]' if dry_run else ''}")
+        details.forget()
+        details.add(f"== {name} ({scope} scope){' [dry run]' if dry_run else ''}")
         if found is not None:
-            typer.echo(f"  detected: {found}")
+            details.add(f"  detected: {found}")
         try:
-            outcomes.append(_setup_one(name, scope, hooks=not no_hooks, dry_run=dry_run))
+            outcomes.append(_setup_one(name, scope, hooks=not no_hooks, dry_run=dry_run, details=details))
         except (SetupError, OSError) as exc:
+            details.reveal()
             _fail(outcomes, name, str(exc))
-    _summary(outcomes)
+    details.forget()
+    _summary(outcomes, details)
     _finish(outcomes, dry_run=dry_run)
-
-
-def _print_next_steps() -> None:
-    from ..setup import next_steps
-
-    lines = next_steps.lines()
-    if lines:
-        typer.echo("\n" + "\n".join(lines))
 
 
 @app.command(name="next-steps", hidden=True)
 def next_steps_command() -> None:
-    """Say what is left for the person to do after the install (used by install.sh)."""
+    """End an install: what only the person can do, and that HyperMemory works (used by install.sh)."""
+    from ..setup import next_steps
+
     try:
-        _print_next_steps()
+        for line in next_steps.lines(checked=True):
+            typer.echo(line)
     except (SetupError, OSError) as exc:
         err.print(f"[red]Error:[/red] {escape(str(exc))}", highlight=False)
         raise typer.Exit(1) from None
 
 
 def _finish(outcomes: list[_Outcome], *, dry_run: bool) -> None:
-    """The exit code, and what to do next."""
-    statuses = {outcome.status for outcome in outcomes}
-    if "failed" in statuses:
+    """The exit code, and how to go on."""
+    from ..setup import next_steps
+
+    done = [outcome.agent for outcome in outcomes if outcome.status == "ok"]
+    # The installer ends with this itself, after its own check.
+    if done and not dry_run and not os.environ.get("HYPERMEMORY_INSTALLER"):
+        for line in next_steps.lines(checked=False):
+            typer.echo(line)
+    if any(outcome.status == "failed" for outcome in outcomes):
         raise typer.Exit(1)
-    if "ok" not in statuses:
-        if "kept" in statuses:
-            return
+    if not done:
         err.print("No supported agent was detected; install one, or name it: hm setup <agent>.")
         raise typer.Exit(1)
-    if not dry_run:
-        typer.echo("Run `hm doctor` to verify.")
-        # install.sh shows the steps itself, after its own check, so that they are the last thing on the screen.
-        if not os.environ.get("HYPERMEMORY_INSTALLER"):
-            _print_next_steps()
 
 
 @app.command(
@@ -305,6 +332,7 @@ def _finish(outcomes: list[_Outcome], *, dry_run: bool) -> None:
 )
 def install(
     update: Annotated[bool, typer.Option("--update", help="Update hm and the agents it is set up in.")] = False,
+    verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Show everything the installer does.")] = False,
 ) -> None:
     """Get the latest version: hm install --update."""
     from ..setup import update as updater
@@ -328,8 +356,7 @@ def install(
             return
         args = updater.arguments()
         script = updater.fetch()
-        typer.echo(f"Updating HyperMemory. You have hm {__version__}.")
-        updater.run(script, args)
+        updater.run(script, ["--verbose", *args] if verbose else args)
     except (SetupError, OSError) as exc:
         err.print(f"[red]Error:[/red] {escape(str(exc))}", highlight=False)
         raise typer.Exit(1) from None
@@ -344,66 +371,90 @@ def _recorded_agents(scope: str | None) -> list[str]:
     return [name for name in AGENTS if name in recorded] + sorted(recorded - set(AGENTS))
 
 
-def _uninstall_agents(names: list[str], scope: str | None, *, dry_run: bool) -> list[_Outcome]:
+def _uninstall_agents(names: list[str], scope: str | None, details: _Details, *, dry_run: bool) -> list[_Outcome]:
     """Take HyperMemory out of each agent; one failing agent does not stop the rest."""
     from ..setup.installer import uninstall as run_uninstall
 
     outcomes: list[_Outcome] = []
     for name in names:
-        typer.echo(f"== {name}{' [dry run]' if dry_run else ''}")
+        details.forget()
+        details.add(f"== {name}{' [dry run]' if dry_run else ''}")
         if name not in REGISTRY:
             _fail(outcomes, name, f"the manifest records {name!r}, an agent this hm does not know; upgrade hm")
             continue
         try:
             report = run_uninstall(name, scope=scope, cwd=Path.cwd(), dry_run=dry_run)
         except (SetupError, OSError) as exc:
+            details.reveal()
             _fail(outcomes, name, str(exc))
             continue
-        _print_report(report)
+        _print_report(report, details)
         nothing = any(line.startswith("nothing recorded") for line in report.lines)
         outcomes.append(_Outcome(name, "ok", "nothing recorded" if nothing else "dry run" if dry_run else "removed"))
-    _summary(outcomes)
+    details.forget()
+    _summary(outcomes, details)
+    gone = [outcome.agent for outcome in outcomes if outcome.detail == "removed"]
+    clean = [outcome.agent for outcome in outcomes if outcome.detail == "nothing recorded"]
+    if gone:
+        typer.echo(f"Removed from {titles(gone)}.")
+    if clean:
+        typer.echo(f"Nothing to remove from {titles(clean)}: `hm setup` did not set it up.")
     return outcomes
 
 
-def _uninstall_plugins(*, dry_run: bool) -> None:
-    """Ask about the plugins too, which `hm setup` did not install: uninstalling means HyperMemory is gone.
-
-    With nobody to ask, they are only named. hm stays when one that should go could not be removed.
-    """
-    from ..setup.claude_plugin import named
-    from ..setup.codex_plugin import CHATGPT_NOTE
-
-    problems: list[str] = []
+def _plugins_present(details: _Details, *, dry_run: bool) -> dict[str, list[Existing]]:
+    """The HyperMemory plugins and connectors in Claude and Codex, which `hm setup` did not install."""
+    present: dict[str, list[Existing]] = {}
     for agent in ("claude", "codex"):
         found = _plugin_of(agent)
         if found is None or not REGISTRY[agent].home().is_dir():
             continue
         module, title = found
-        typer.echo(f"== HyperMemory plugin in {title}{' [dry run]' if dry_run else ''}")
+        details.add(f"== HyperMemory plugin in {title}{' [dry run]' if dry_run else ''}")
         try:
-            existing = _find_plugin(module, title, "user")
+            existing = _find_plugin(module, title, "user", details)
         except (SetupError, OSError) as exc:
-            typer.echo(f"  note: could not check for it: {exc}")
+            typer.echo(f"  note: could not check {title} for the HyperMemory plugin: {exc}")
             continue
-        question = f"Do you want to completely remove {named(existing)} from {title} too?"
-        if not existing:
-            typer.echo("  none")
-        elif dry_run:
-            typer.echo(f"  would ask: {question}")
-        elif not _can_ask():
-            typer.echo("  note: it stays, because nobody is here to say whether to remove it")
-        elif typer.confirm(f"  {question}", default=None):
-            problems += _remove_from(agent, existing)
-        if agent == "codex":
-            typer.echo(f"  note: {CHATGPT_NOTE}")
+        if existing:
+            present[agent] = existing
+        else:
+            details.add("  none")
+    return present
+
+
+def _uninstall_plugins(details: _Details, *, dry_run: bool, yes: bool) -> None:
+    """Remove those too, because uninstalling means HyperMemory is gone.
+
+    One question for all of them, and none with --yes. With nobody to ask, they stay and are named. hm stays when
+    one that should go could not be removed.
+    """
+    from ..setup.claude_plugin import named
+    from ..setup.codex_plugin import CHATGPT_NOTE
+
+    present = _plugins_present(details, dry_run=dry_run)
+    if not present:
+        return
+    what = " and ".join(f"{named(existing)} from {REGISTRY[agent].title}" for agent, existing in present.items())
+    if dry_run:
+        details.add(f"  would {'remove' if yes else 'ask whether to remove'} {what} too")
+        return
+    if not yes and not _can_ask():
+        typer.echo(f"Not removed: {what}. Nobody is here to say so; `hm uninstall --yes` removes it too.")
+        return
+    if not yes and not typer.confirm(f"Remove {what} too?", default=True):
+        return
+    problems = [problem for agent, existing in present.items() for problem in _remove_from(agent, existing, details)]
     if problems:
         err.print("[red]Error:[/red] could not be removed: " + escape("; ".join(problems)), highlight=False)
         err.print("hm is still installed. Fix this and run `hm uninstall` again.")
         raise typer.Exit(1)
+    typer.echo(f"Removed {what}.")
+    if "codex" in present:
+        typer.echo(CHATGPT_NOTE)
 
 
-def _remove_hm(*, dry_run: bool) -> bool:
+def _remove_hm(details: _Details, *, dry_run: bool) -> bool:
     """Remove what hm keeps for itself (sign-in, settings, caches), then the hm program, last of all.
 
     False when another copy could not be removed. Once the program is gone only plain output works:
@@ -411,22 +462,22 @@ def _remove_hm(*, dry_run: bool) -> bool:
     """
     from ..setup import cloud, program, terminal
 
-    typer.echo(f"== hm{' [dry run]' if dry_run else ''}")
+    details.add(f"== hm{' [dry run]' if dry_run else ''}")
     removal = program.how_to_remove(program.running())
     if dry_run:
-        typer.echo("  would remove your sign-in and settings from this computer")
-        typer.echo(f"  would run: {removal}")
+        details.add("  would remove your sign-in and settings from this computer")
+        details.add(f"  would run: {removal}")
         return True
     if not config.forget():
         raise SetupError("your sign-in could not be removed from the system keyring; unlock it and run this again")
-    in_the_cloud = cloud.forget()
     for name in ("hook-state", "skill-cache"):
         shutil.rmtree(hm_config_dir() / name, ignore_errors=True)
-    typer.echo("  removed your sign-in and settings from this computer")
-    if in_the_cloud:
+    details.add("  removed your sign-in and settings from this computer")
+    # The note about it stays as well: it is still true, and an install after this one has nothing to do there.
+    if cloud.status() in (cloud.DONE, cloud.OPENED):
         typer.echo(
-            "  note: Claude's cloud sessions keep HyperMemory. To end that, disconnect it at "
-            f"{cloud.CONNECTORS_PAGE} and delete its script from your cloud environment at {cloud.ENVIRONMENTS_PAGE}."
+            f"Claude's cloud sessions keep HyperMemory. To end that, disconnect it at {cloud.CONNECTORS_PAGE} and "
+            f"delete its lines from your environment's setup script at {cloud.SESSION_PAGE}."
         )
     if os.name == "nt":
         from ..setup import windows_lifecycle
@@ -437,13 +488,13 @@ def _remove_hm(*, dry_run: bool) -> bool:
     search = os.pathsep.join(filter(None, [os.environ.get("PATH"), terminal.search_path()]))
     removed, kept = program.remove_others(search)
     for what in removed:
-        typer.echo(f"  removed another copy: {what}")
+        details.add(f"  removed another copy: {what}")
     for path in terminal.restore():
-        typer.echo(f"  removed the HyperMemory lines from {path}")
+        details.add(f"  removed the HyperMemory lines from {path}")
     for problem in kept:
         typer.echo(f"Error: another copy of hm could not be removed: {problem}", err=True)
     program.remove(removal)
-    typer.echo("  removed the hm command")
+    details.add("  removed the hm command")
     return not kept
 
 
@@ -455,11 +506,13 @@ def _remove_hm(*, dry_run: bool) -> bool:
   pip). hm uninstall all does the same.
 
   When the HyperMemory plugin or MCP connector is in Claude or Codex as
-  well, it asks, yes or no, whether to remove that too.
+  well, it asks once whether to remove that too. --yes removes it without
+  asking.
 
-  Your memories stay in your HyperMemory account. One file stays too,
-  ~/.config/hypermemory/projects.json: it records the organization of each
-  project, and the HyperMemory plugins use it as well.
+  Your memories stay in your HyperMemory account. Two small files stay in
+  ~/.config/hypermemory: projects.json records the organization of each
+  project, and the HyperMemory plugins use it as well; cloud-setup.json
+  records that Claude's cloud sessions are set up, which they still are.
 
 [bold]Removes less[/bold]
   Name agents to take HyperMemory out of those only, and keep hm.
@@ -472,6 +525,7 @@ def _remove_hm(*, dry_run: bool) -> bool:
 
 [bold]Examples[/bold]
   hm uninstall
+  hm uninstall --yes
   hm uninstall --dry-run
   hm uninstall claude
   hm uninstall codex --scope project
@@ -491,6 +545,8 @@ def uninstall(
     ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Print what would be removed.")] = False,
     keep_hm: Annotated[bool, typer.Option("--keep-hm", help="Keep the hm command and your sign-in.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Remove everything without asking.")] = False,
+    verbose: _Verbose = False,
 ) -> None:
     """Remove HyperMemory from this computer: every agent, your sign-in and hm itself."""
     _scope(scope)
@@ -501,20 +557,21 @@ def uninstall(
         except SetupError as exc:
             err.print(f"[red]Error:[/red] {escape(str(exc))}", highlight=False)
             raise typer.Exit(1) from None
+    with_hm = every and scope is None and not keep_hm
     if not names:
         where = f" ({scope} scope)" if scope else ""
         typer.echo(f"No agent is recorded in {manifest.manifest_path()}{where}.")
-    with_hm = every and scope is None and not keep_hm
-    outcomes = _uninstall_agents(names, scope, dry_run=dry_run)
+    details = _Details(shown=verbose or dry_run)
+    outcomes = _uninstall_agents(names, scope, details, dry_run=dry_run)
     if any(o.status == "failed" for o in outcomes):
         if with_hm:
             err.print("hm is still installed, because it is needed to finish this. Run `hm uninstall` again.")
         raise typer.Exit(1)
     if not with_hm:
         return
-    _uninstall_plugins(dry_run=dry_run)
+    _uninstall_plugins(details, dry_run=dry_run, yes=yes)
     try:
-        complete = _remove_hm(dry_run=dry_run)
+        complete = _remove_hm(details, dry_run=dry_run)
     except (SetupError, OSError) as exc:
         err.print(f"[red]Error:[/red] hm is not completely removed: {escape(str(exc))}", highlight=False)
         raise typer.Exit(1) from None
@@ -523,7 +580,7 @@ def uninstall(
     if not complete:
         typer.echo("HyperMemory is uninstalled, except for the other copy of hm named above.", err=True)
         raise typer.Exit(1)
-    typer.echo("HyperMemory is uninstalled. Restart your agents. Your memories stay in your account.")
+    typer.echo("HyperMemory is uninstalled. Your memories stay in your account.")
 
 
 @app.command(name="terminal", hidden=True)
