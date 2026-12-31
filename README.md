@@ -21,7 +21,7 @@
 curl -fsSL https://docs.hypermemory.io/install.sh | sh
 ```
 
-For macOS and Linux. It checks the computer, asks before it installs uv when that is missing, installs `hm` with a Python of its own, makes sure every new terminal finds it, signs you in, runs `hm setup` for every agent it finds and checks the result with `hm doctor`. You can [read the script](https://github.com/hypermemory-ai/hypermemory-cli/blob/main/install.sh) first.
+For macOS and Linux. It checks the computer, asks before it installs uv when that is missing, installs `hm` with a Python of its own, makes sure every new terminal finds it, signs you in, runs `hm setup` for every agent it finds and checks the result with `hm doctor`. At the end it offers to set up [Claude's cloud sessions](#claude-in-the-cloud-hm-cloud-setup) too. You can [read the script](https://github.com/hypermemory-ai/hypermemory-cli/blob/main/install.sh) first.
 
 On native Windows, open PowerShell and run:
 
@@ -379,8 +379,9 @@ other: with both, every message is recalled and saved twice.
 - Without a terminal to ask at (an agent or a script), setup stops and changes nothing.
 
 A plugin that comes from your Claude account is turned off on this computer; remove it for good at
-<https://claude.ai/customize/plugins>. A connector added to your account can only be disconnected at
-<https://claude.ai/customize/connectors>. `hm doctor` warns while both are there.
+<https://claude.ai/customize/plugins>. `hm doctor` warns while both are there.
+A HyperMemory connector on your Claude account can stay: Claude's cloud sessions use it. On this
+computer Claude is told to use `hm` and to leave the connector's tools alone.
 
 In Codex the plugin, its saved data and the connector are removed with Codex's own commands, also when
 Codex is only there as part of the ChatGPT app. The CLI works in Codex, in the app and in the terminal.
@@ -394,6 +395,42 @@ one command removes HyperMemory from both.
 
 With an OAuth login the hooks refresh an expired access token once, like every other command. Every
 write is recorded in `~/.config/hypermemory/setup-manifest.json`; other hooks and settings are never touched.
+
+#### Claude in the cloud (`hm cloud setup`)
+
+Claude's cloud sessions run on a machine of their own, without the files `hm setup` wrote on your
+computer. Two things in your Claude account bring HyperMemory there. You do each once, and neither
+needs an API key:
+
+1. **The connector.** At <https://claude.ai/customize/connectors> add a custom connector with the
+   name `HyperMemory` and the address `https://api.hypermemory.io/mcp`, and sign in.
+2. **The setup script.** Paste it into **Setup script** of your cloud environment at
+   <https://claude.ai/code>.
+
+Connect first: with only the script in place, each new session loses its first turn telling you that
+the connector is missing.
+
+```bash
+hm cloud setup            # opens both pages and copies what to paste
+hm cloud setup --print    # only prints the script
+```
+
+The installer and `hm install --update` offer this once. Claude has no supported way for a program to
+do it for you.
+
+The script holds no secret, installs no program and uses no network. It writes hooks and rules into
+`~/.claude` of the cloud machine, and always lets the session start. The hooks hold Claude to its memory:
+
+- Claude can use other tools only after a `hm_recall` succeeded in the turn. Looking for tools,
+  writing to you and sub-agents are never held back.
+- The turn ends only after a save, and is held for that three times at most. A greeting needs neither.
+- When HyperMemory does not answer twice, Claude tells you and stops. After the next message it works
+  on with a warning, so an outage cannot lock a session.
+- The memory tools run without a permission question, except deleting a memory (`hm_forget`) and
+  sending files (`hm_ingest`, `hm_upload_file`). The hooks know the tools by name, under any connector name.
+
+To switch the hooks off, add the environment variable `HYPERMEMORY_HOOKS=off` to the cloud environment.
+To undo the setup, delete the script there and disconnect the connector. New sessions follow the change.
 
 #### Kimi Code
 
