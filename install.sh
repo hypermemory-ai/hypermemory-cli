@@ -6,6 +6,7 @@
 #   3. signs you in
 #   4. sets up your agents: rules, hooks, skill and permissions (`hm setup`)
 #   5. checks the result (`hm doctor`)
+#   6. offers to set up Claude's cloud sessions too (`hm cloud setup`)
 #
 # Usage: curl -fsSL https://docs.hypermemory.io/install.sh | sh
 #        curl -fsSL https://docs.hypermemory.io/install.sh | sh -s claude codex
@@ -37,7 +38,7 @@ stop() {
 # Yes or no from the person at the terminal; also when this script itself arrives through a pipe.
 # Nobody there to answer counts as no.
 ask() {
-    if ! { : </dev/tty; } 2>/dev/null; then
+    if ! has_tty; then
         return 1
     fi
     printf '%s [y/N] ' "$1" >/dev/tty
@@ -49,6 +50,10 @@ ask() {
 }
 
 have() { command -v "$1" >/dev/null 2>&1; }
+
+# Whether a person is at a terminal. In a subshell: where there is no terminal, dash (the sh of Debian and
+# Ubuntu) ends the whole script at the redirection, without a word.
+has_tty() { (: </dev/tty) 2>/dev/null; }
 
 # The first Python on PATH that can run hm.
 find_python() {
@@ -164,7 +169,7 @@ main() {
     step "Signing in"
     if "$bin_dir/hm" overview >/dev/null 2>&1; then
         say "ok       already signed in"
-    elif { : </dev/tty; } 2>/dev/null; then
+    elif has_tty; then
         "$bin_dir/hm" login </dev/tty || stop "sign in with \`hm login\`, then run this again."
     else
         stop "nobody is here to sign in. Run \`hm login\` in a terminal, then run this again."
@@ -180,7 +185,7 @@ main() {
         say "skipped  no agent is set up for all your projects. \`hm setup all\` sets up every agent it finds."
     # Setup asks before it replaces the HyperMemory plugin in Claude or Codex. The answer comes from the terminal,
     # also when this script itself arrives through a pipe.
-    elif { : </dev/tty; } 2>/dev/null; then
+    elif has_tty; then
         HYPERMEMORY_INSTALLER=1 "$bin_dir/hm" setup "$@" </dev/tty || stop "\`hm setup $*\` failed; its message is above."
     else
         HYPERMEMORY_INSTALLER=1 "$bin_dir/hm" setup "$@" || stop "\`hm setup $*\` failed; its message is above."
@@ -190,6 +195,14 @@ main() {
 
     step "Checking the result"
     "$bin_dir/hm" doctor || stop "fix what is marked FAIL above, then run \`hm doctor\` again."
+
+    # ── 6. Claude's cloud sessions ───────────────────────────────────────────────
+
+    # Asks once, and only a person at a terminal. HyperMemory works here whatever comes of it.
+    if [ "$1" != "--hm-only" ] && has_tty; then
+        "$bin_dir/hm" cloud setup --offer </dev/tty ||
+            say "note     Claude's cloud sessions are not set up. \`hm cloud setup\` tries again."
+    fi
 
     say ""
     case ":$path_before:" in

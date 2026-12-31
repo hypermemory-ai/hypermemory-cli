@@ -126,6 +126,42 @@ def test_nobody_to_sign_in_stops_before_the_agents(computer):
     assert "hm setup" not in log.read_text()
 
 
+@pytest.mark.skipif(not Path("/bin/dash").exists(), reason="needs dash, the sh of Debian and Ubuntu")
+def test_dash_without_a_terminal_says_what_is_missing(computer):
+    """dash ends a script at a redirection that fails; the script has to get past it and explain itself."""
+    (computer / "sh").unlink()
+    (computer / "sh").symlink_to("/bin/dash")
+    log = _uv_that_installs_hm(computer, signed_in=False)
+    result = _run(computer)
+    assert result.returncode == 1 and "Run `hm login`" in result.stderr
+    log.unlink()
+    _command(computer.parent / "tools", "hm", f'# hypermemory_cli\necho "hm $*" >> "{log}"')
+    result = _run(computer)
+    assert result.returncode == 0, result.stderr
+    assert "hm next-steps" in log.read_text()
+
+
+@pytest.mark.parametrize(("arguments", "offered"), [("claude", True), ("--hm-only", False)])
+def test_a_person_is_offered_the_cloud_setup_and_a_failure_there_is_no_failure_here(computer, arguments, offered):
+    log = _uv_that_installs_hm(computer)
+    hm = computer.parent / "tools" / "hm"
+    hm.write_text(hm.read_text() + 'if [ "$1" = cloud ]; then exit 1; fi\n')
+    on_a_terminal = "import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))"
+    result = subprocess.run(
+        [sys.executable, "-c", on_a_terminal, str(computer / "sh"), "-c", f'cat "{SCRIPT}" | sh -s -- {arguments}'],
+        env={"PATH": str(computer), "HOME": str(computer.parent)},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout
+    calls = log.read_text().splitlines()
+    assert ("hm cloud setup --offer" in calls) is offered
+    assert (b"tries again" in result.stdout) is offered
+    assert calls[-1] == "hm next-steps"
+
+
 def test_a_failed_check_is_not_called_set_up(computer):
     _uv_that_installs_hm(computer, healthy=False)
     result = _run(computer)
