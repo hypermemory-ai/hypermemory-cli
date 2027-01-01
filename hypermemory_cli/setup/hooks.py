@@ -94,10 +94,10 @@ EVENT_NAMES = {argument: event for event, argument in content.EVENT_ARG.items()}
 # The skill writes `hm --json COMMAND`, the instructions `hm COMMAND`.
 _HM_TIMELINE = re.compile(r"(?<![\w-])hm\s+(?:--json\s+)?timeline-write\b")
 _HM_COMMAND = re.compile(r"(?<![\w-])hm\s+(?:--json\s+)?[a-z]")
-# An error of the writer is quoted to the next turn up to this length.
 # The call a finished background task belongs to, in the app's notification.
 _NOTIFIED_CALL = re.compile(r"<tool-use-id>([^<]+)</tool-use-id>")
 
+# An error of the writer is quoted to the next turn up to this length.
 WRITER_ERROR_CHARS = 300
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,160}$")
 
@@ -408,13 +408,42 @@ def _words_in_transcript(payload: dict[str, Any]) -> str:
     return ""
 
 
+def _ends_a_job(payload: dict[str, Any]) -> bool:
+    """Whether this notice says that a background job ended which is known not to be the memory writer.
+
+    The job's call must be found in the conversation. Anything unclear counts as no job: saving the end
+    of a writer would start the next writer, without end.
+    """
+    call = _NOTIFIED_CALL.search(str(payload.get("prompt")))
+    path = payload.get("transcript_path")
+    if call is None or not isinstance(path, str):
+        return False
+    try:
+        entries = read_jsonl(path)
+    except (OSError, ValueError):
+        return False
+    for entry in entries:
+        body = (entry.get("message") or {}).get("content") if entry.get("type") == "assistant" else None
+        for part in body if isinstance(body, list) else []:
+            if isinstance(part, dict) and part.get("type") == "tool_use" and part.get("id") == call[1]:
+                return not _is_writer_dispatch(part)
+    return False
+
+
+def _notice_text(agent: str, payload: dict[str, Any]) -> str:
+    """What to do with a notice: save nothing, except the outcome of a job that is not the memory writer."""
+    session_id = payload.get("session_id")
+    if agent == "claude" and isinstance(session_id, str) and _ends_a_job(payload):
+        return content.finished_job_turn(session_id)
+    return content.NOTIFICATION_TURN
+
+
 def user_prompt_submit(agent: str, payload: dict[str, Any]) -> HookResult:
     result = HookResult()
     message = messages.read(payload.get("prompt"))
     if message.kind == messages.NOTICE:
-        # Same rule as the Stop hook: no recall, no turn count, no writer for a notification
-        # (for example the memory writer itself finishing in the background).
-        result.output = _context("UserPromptSubmit", content.NOTIFICATION_TURN)
+        # Same rule as the Stop hook: no recall and no turn count for a notification.
+        result.output = _context("UserPromptSubmit", _notice_text(agent, payload))
         return result
     words = message.words
     lightweight = is_lightweight(words)
@@ -520,6 +549,20 @@ def _stand_in_used(entries: list[dict[str, Any]]) -> bool:
         if isinstance(part, dict) and _is_writer_dispatch(part) and part.get("id") not in failed
     ]
     return bool(started) and started[-1] != WRITER_AGENT_NAME
+
+
+def _save_key(turn_key: str, entries: list[dict[str, Any]]) -> str:
+    """What the save at the end of a turn is counted by: the last writer that started. A turn that the
+    app wakes for a finished job can start a second one, which is a save of its own."""
+    failed = _failed_calls(entries)
+    started = [
+        str(part.get("id"))
+        for entry in entries
+        if entry.get("type") == "assistant"
+        for part in (entry.get("message") or {}).get("content") or []
+        if isinstance(part, dict) and _is_writer_dispatch(part) and part.get("id") not in failed
+    ]
+    return f"{turn_key}:{started[-1]}" if started else turn_key
 
 
 def _writer_file() -> str | None:
@@ -659,7 +702,8 @@ def _record_turn_end(payload: dict[str, Any], turn_key: str, *, writer_started: 
     """The turn ended, with its writer started or, after the last reminder, without one."""
 
     def ended(saves: dict[str, Any]) -> None:
-        if saves["turn"] == turn_key:
+        # hm before 2.3.16 counted by the turn alone; a conversation open during the update has such a key.
+        if saves["turn"] in (turn_key, turn_key.partition(":")[0]):
             return
         saves["turn"] = turn_key
         if not writer_started:
@@ -956,7 +1000,7 @@ def claude_stop(payload: dict[str, Any]) -> HookResult:
     else:
         # The SubagentStop hook follows only the writer itself; a stand-in would look unfinished forever.
         if not _stand_in_used(turn):
-            _record_turn_end(payload, turn_key, writer_started=True)
+            _record_turn_end(payload, _save_key(turn_key, turn), writer_started=True)
         return HookResult()
 
     result = _capped_block(
@@ -968,7 +1012,7 @@ def claude_stop(payload: dict[str, Any]) -> HookResult:
         missing="the writer step is still incomplete",
     )
     if result.output is None:  # blocked often enough: the turn ends
-        _record_turn_end(payload, turn_key, writer_started=dispatched)
+        _record_turn_end(payload, _save_key(turn_key, turn), writer_started=dispatched)
     return result
 
 

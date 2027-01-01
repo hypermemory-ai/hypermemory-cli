@@ -185,6 +185,44 @@ def test_task_notification_prompt_is_not_a_turn(env, api_mock, prompt):
     assert not (hook_state_dir("claude") / "sess-n.json").exists()
 
 
+def _job_notice(call: str) -> str:
+    """The app's message that the background job started by tool call `call` ended."""
+    return (
+        f"<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>{call}</tool-use-id>\n"
+        "<status>completed</status>\n<summary>Upload finished (exit code 0)</summary>\n</task-notification>"
+    )
+
+
+@pytest.mark.parametrize("reminder", ["", "<system-reminder>\nNot user input.\n</system-reminder>\n"])
+@pytest.mark.parametrize(
+    ("call", "saves"),
+    [("call_job", True), ("call_writer", False), ("call_stand_in", False), ("call_unknown", False)],
+)
+def test_only_the_end_of_a_known_job_asks_for_a_save(env, api_mock, call, saves, reminder):
+    """A release that ends in the background reaches memory; the writer's own end never starts a writer."""
+    route = api_mock.post(RECALL_URL).mock(side_effect=_recall_ok)
+    stand_in = {"subagent_type": "general-purpose", "prompt": "Read /x/hypermemory-memory-writer.md and follow it"}
+    calls = [
+        {"type": "tool_use", "id": "call_job", "name": "Bash", "input": {"command": "upload"}},
+        {**DISPATCH, "id": "call_writer"},
+        {"type": "tool_use", "id": "call_stand_in", "name": "Agent", "input": stand_in},
+    ]
+    path = env.tmp / "main.jsonl"
+    path.write_text("\n".join(json.dumps(entry) for entry in (_user("Upload the app"), _assistant(*calls))) + "\n")
+    payload = {"session_id": "sess-n", "prompt": reminder + _job_notice(call), "transcript_path": str(path)}
+    context = _context(_invoke("user-prompt-submit", "claude", payload))
+    assert ("under Changed the old status" in context) is saves
+    assert ("session_id: sess-n" in context and "segments:" in context) is saves
+    assert ("Do not dispatch the memory writer" in context) is not saves
+    assert not route.called
+
+
+def test_a_job_notice_without_a_readable_conversation_asks_for_no_save(env, api_mock):
+    for path in (None, str(env.tmp / "missing.jsonl")):
+        payload = {"session_id": "sess-n", "prompt": _job_notice("call_job"), "transcript_path": path}
+        assert "Do not dispatch the memory writer" in _context(_invoke("user-prompt-submit", "claude", payload))
+
+
 def _oauth_login(env, monkeypatch, store: str):
     """An OAuth login (no API key) whose secrets live in `store` ("keyring" or "file")."""
     from hypermemory_cli import config

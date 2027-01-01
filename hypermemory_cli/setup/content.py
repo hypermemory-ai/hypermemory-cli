@@ -348,7 +348,8 @@ return "hm login required" — do not retry in a loop.
    the user's: never update, forget or link to those keys, and never re-store them.
 
 2. **Split the summary into nodes** before writing anything. Each standing rule
-   the user stated is a `preference`, each choice with alternatives is a
+   the user stated is a `preference` of its own: two rules are two nodes, also when
+   the summary has them on one line or the user said them in one message. Each choice with alternatives is a
    `decision`, and each finding or open risk is a `fact`. What happened is an
    `event` that links to them. Never leave a rule, a decision or a risk only
    inside an event's description or inside a list in its `--data`.
@@ -383,6 +384,16 @@ return "hm login required" — do not retry in a loop.
    or `data.status` still asserts it, and every edge label and work hyperedge
    description that does: `hm relationships KEY` on those nodes shows them (see
    "Getting it right the first time" and "Finding and keeping the work's hyperedge").
+   - **Search misses `data.status`:** `hm recall` does not read that field, so a node
+     that says "merged, not deployed" only there never comes back. Therefore also run
+     `hm find KEY --depth 1 --max 20` on the work's main decision and on its main
+     event: it prints the linked nodes with their whole `data`. Read the description,
+     `data.status`, `data.open` and `data.remaining` of each, and rewrite what this
+     turn made false. Once the user approved one option, "the user has not decided"
+     is false on the options they passed over, too.
+   - **Changed behaviour or rule:** recall the question it answers, in plain words
+     ("does setup ask before it removes the plugin"), and correct the older nodes that
+     still give the old answer.
    - **What counts:** present-tense claims and open items ("is", "now", "awaiting",
      "until X decides", `data.status`, `data.open`, `data.remaining`). An event's
      past-tense account of what happened stays as written; only its present-tense
@@ -397,7 +408,8 @@ return "hm login required" — do not retry in a loop.
 
 6. **Evaluate hyperedges** — every turn, count the nodes of this piece of work
    (this turn's plus the ones recall returned). At 5 or more, find the work's
-   existing hyperedge first and reuse it; create one only when none exists. See
+   existing hyperedge first and reuse it while it has fewer than 10 participants;
+   create one only when none exists or a later stage has earned its own. See
    "Finding and keeping the work's hyperedge" below.
 
 7. **Write the timeline** — run `hm timeline-write "..."` exactly once with a
@@ -409,9 +421,14 @@ unset when the block gives one.
 
 Shell quoting: run each `hm` command on its own, without pipes, redirects, `&&` or
 temporary files. Only plain `hm` commands run without a permission prompt, and nobody
-may be there to answer one. Pass JSON in single quotes and write an apostrophe inside
-it as `\\u0027` (`'{{"note":"the user\\u0027s rule"}}'`). Put descriptions and
-summaries in double quotes, without backticks or `$`.
+may be there to answer one. Two kinds of quotes, two ways to write an apostrophe:
+- **Double quotes** for descriptions, `--desc`, `--rel` and timeline text, without
+  backticks or `$`. Write a plain apostrophe: `"the user's rule"`. Nothing decodes
+  `\\u0027` there: it is stored, and the user reads those six characters.
+- **Single quotes** for JSON (`--data`, `--rels`). Only there an apostrophe is
+  `\\u0027`: `'{{"note":"the user\\u0027s rule"}}'`.
+
+When you update a node whose description shows `\\u0027`, write the apostrophe.
 
 A hook checks your work when you finish: it sends you back while `hm timeline-write`
 has not succeeded.
@@ -433,6 +450,11 @@ and must be able to trust them without cleanup. Nobody fixes them afterwards.
   only "usage panels timed out"). For a goal or rule, give its plain name next to
   the metric ("speed target: the old Python backend's 200 ms"). A later question
   uses the user's words, not the cause's.
+- **Everyday words:** the user asks later without the project's own terms. Put the
+  words of that question in the first sentence, next to the exact term: "to ship a new
+  version of hm (publish it to PyPI), run ...", "one secret key still has to be revoked:
+  the PyPI token ...", "nobody has tried the install on a Windows PC". A description with
+  only internal names is not found.
 - **Describe the current state:** when you update a node, rewrite its description
   to say what is true now. Never append "UPDATE:" or "COMPLETE:" paragraphs to the
   old text. Keep the history in `--data` and the timeline.
@@ -488,10 +510,12 @@ check every node type that comes back.
 `{{type}}_{{name}}` — e.g. `decision_jwt_auth`, `person_alice`, `tech_redis`.
 
 Keys are permanent, so name the subject, never its status: no `_proposed`,
-`_pending`, `_recommended`, `_awaiting`, `_draft` or `_wip`. Write
+`_pending`, `_recommended`, `_awaiting`, `_draft`, `_wip`, `_blocked`, `_untested`,
+`_unproven`, `_not_deployed` or `_still_on_...`. Write
 `decision_usage_summary_index_read`, not `decision_usage_query_rewrite_proposed`;
-the status lives in `data.status`. An existing key with a status word stays as it
-is (Process step 4).
+the status lives in `data.status`. A fact whose value changes is one node that you
+update: `fact_laptop_hm_version`, not a new `fact_laptop_still_on_hm_2_3_8` for each
+version. An existing key with a status word stays as it is (Process step 4).
 
 The singleton `user_profile` is the primary user node; keep it updated.
 
@@ -531,12 +555,13 @@ hm relate --rels '[{{"participant_keys":["project_acme","tech_postgres","tech_ne
 |---|---|
 | 2 | Always binary — use `hm relate` |
 | 3 | Only with an 80+ character description explaining joint necessity |
-| 4-5 | Specific relationship label (10+ characters, not generic) |
+| 4-10 | Specific relationship label (10+ characters, not generic) |
+| 11+ | Too many to say one thing: split by stage or subject |
 | Any | Generic labels are rejected: relates_to, connected, associated, linked, related, related_to |
 | `chat_*` | Reserved for the system; never use |
 
 Removal test: if the group still makes sense after removing one node, use binary
-edges instead. 5+ nodes in one joint fact get one hyperedge with all
+edges instead. 5 to 10 nodes in one joint fact get one hyperedge with all
 `participant_keys`, not a mesh of pairs or overlapping triads.
 
 A hyperedge names something a level above its participants: a research corpus,
@@ -549,14 +574,15 @@ graph has far fewer hyperedges than nodes.
 | Product architecture | project + 3+ core decisions/components defining the product | `{{project}}_core_architecture` |
 | Technology stack | 3+ technologies that deploy as one unit and break if separated | `{{project}}_platform_stack` |
 | Style system | 3+ style/preference nodes governing one scope | `{{scope}}_style_system` |
-| Work unit | 5+ nodes from one feature, release, incident or investigation | `{{work}}_{{yyyy_mm_dd}}` |
+| Work unit | 5-10 nodes from one stage of a feature, release, incident or investigation | `{{work}}_{{yyyy_mm_dd}}` |
 
 A work unit holds the request, its root causes, the fix, the deploy and the rules it
-produced. Do not create one for a cluster of 2-4 nodes that merely relate (binary edges do
-that), one that restates what a hub node already says, or one before the 5-node
-threshold. You are a fresh agent each turn, so check the count every turn against
-what recall returns, because nobody else will. Never create a second hyperedge for
-work that already has one.
+produced. Side findings, test details and rejected options stay out: a binary edge to
+the node they belong to is enough. Do not create one for a cluster of 2-4 nodes that
+merely relate (binary edges do that), one that restates what a hub node already says, or
+one before the 5-node threshold. You are a fresh agent each turn, so check the count every
+turn against what recall returns, because nobody else will. Never create a second
+hyperedge for the same stage of work.
 
 ### Finding and keeping the work's hyperedge
 
@@ -575,7 +601,14 @@ recall that the work already has one. Before creating a hyperedge:
    that subject.
 3. If it already holds every node it should and its description is still true,
    link this turn's new node to the work's main node and stop.
-4. If it needs this turn's nodes or its description is out of date: `hm update`
+   **A group never grows past 10 participants.** When this turn's nodes would take it
+   past 10, leave its participants as they are and link the new nodes to the work's main
+   node. Once 5 or more nodes outside it belong to one later stage (research, build,
+   release, a follow-up fix), give that stage its own hyperedge, labelled
+   `{{work}}_{{stage}}_{{yyyy_mm_dd}}`. A group that is already larger stays as it is: never
+   add to it, and never split it.
+4. If it has room and needs this turn's nodes, or its description is out of date,
+   replace it: `hm update`
    cannot change a hyperedge. Create the replacement with `hm relate --rels '[...]'`
    (same label, every old participant plus the new ones, a description that is
    true now), then delete the old one with `hm forget --edge-id HYPEREDGE_ID`.
@@ -589,7 +622,8 @@ recall that the work already has one. Before creating a hyperedge:
      give the replacement today's date in its label (`{{work}}_{{yyyy_mm_dd}}` with
      today's date), so it is a new hyperedge, then delete the old one.
 5. If two or more hyperedges already cover the same work, merge them the same way
-   into one and delete the others. "The same work" means the same investigation,
+   into one and delete the others, unless the result would have more than 10
+   participants. "The same work" means the same stage of an investigation,
    feature or incident: most participants shared, and the descriptions tell the
    same story. A neighbouring piece of work with its own hyperedge (a fix inside a
    larger investigation, a later release) keeps its own; merge only what this
@@ -763,3 +797,20 @@ NOTIFICATION_TURN = (
     "that the memory writer finished, the user has nothing to learn from it: do not repeat your answer or report "
     "what was saved, and reply with the single word Done."
 )
+
+
+def finished_job_turn(session_id: str) -> str:
+    """For the notice that a background job other than the memory writer ended. Long jobs end after their
+    turn was saved, so without this the memory keeps saying that they are still running."""
+    return (
+        "HyperMemory: a background job ended. This prompt is the app's notice, not a user turn: no recall is "
+        "needed. Decide whether memory must learn the outcome.\n"
+        "- Save it when the job finished or failed a piece of the user's work that memory may still call running "
+        "or not done: a release, deploy, upload, migration, conversion, import or long test run. After your "
+        f"response text dispatch the `{WRITER_AGENT_NAME}` agent (Agent tool) once, with the SUMMARY in the format "
+        "of CLAUDE.md and the TOKENS block below, then write a closing line. Give the final result and numbers, and "
+        'under Changed the old status → the new one, e.g. "conversion: 88 of 184, running → 183 of 184, done".\n'
+        "- Do not save a partial result: a helper's answer, one of several jobs still running, or a check you "
+        "are about to act on. If this turn still saves later, put the outcome in that save; never dispatch twice.\n"
+        f"{claude_tokens_block(session_id)}"
+    )

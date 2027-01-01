@@ -279,3 +279,31 @@ def test_a_message_from_another_session_is_a_turn(installed):
     path = _transcript(installed.tmp / "main.jsonl", entries)
     output = json.loads(_invoke("stop", {"session_id": "s", "transcript_path": path}).stdout)
     assert output["decision"] == "block" and "no hypermemory-memory-writer dispatch" in output["reason"]
+
+
+def _woken(env, *dispatches: str) -> list:
+    """One turn that the app woke for a finished job, with a writer started per id; its running saves."""
+    text = {"type": "text", "text": "Done."}
+    entries = [{"type": "user", "uuid": "u1", "message": {"content": "Upload the app please"}}]
+    for call in dispatches:
+        given = {"subagent_type": WRITER, "prompt": "x"}
+        dispatch = {"type": "tool_use", "id": call, "name": "Agent", "input": given}
+        entries.append({"type": "assistant", "message": {"content": [text, dispatch, text]}})
+        entries.append({"type": "user", "message": {"content": "<task-notification>done</task-notification>"}})
+    _invoke("stop", {"session_id": "s", "transcript_path": _transcript(env.tmp / "main.jsonl", entries)})
+    return json.loads((hook_state_dir("claude") / "s.json").read_text())["saves"]["running"]
+
+
+def test_a_second_writer_for_a_finished_job_is_a_save_of_its_own(installed):
+    _prompt()
+    assert len(_woken(installed, "d1")) == 1
+    assert len(_woken(installed, "d1")) == 1  # woken again, nothing new started
+    assert len(_woken(installed, "d1", "d2")) == 2
+
+
+def test_a_turn_counted_before_the_update_is_not_counted_again(installed):
+    _prompt()
+    path = hook_state_dir("claude") / "s.json"
+    state = json.loads(path.read_text())
+    path.write_text(json.dumps({**state, "saves": {"running": [], "early": 0, "unsaved": [], "turn": "u1"}}))
+    assert _woken(installed, "d1") == []

@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.3.16
+
+### Changed
+
+- The agent that saves your memories in Claude Code keeps them correct and easier to find:
+  - When something is released, approved or dropped, it also follows the links between memories to find the ones that
+    still give the old status. Search alone missed those.
+  - Descriptions contain the words you would use to ask, next to the exact term.
+  - A group of memories holds at most 10. A longer piece of work gets a group per stage.
+  - The name of a memory no longer says what state something is in, because that changes.
+  - Each rule you state becomes a memory of its own.
+
+### Fixed
+
+- The result of a job that ends in the background, such as an upload or a migration, is saved. Until now memory could
+  keep saying that it was still running, because Claude was told not to save anything when such a job ended.
+- Descriptions no longer show `\u0027` where an apostrophe belongs.
+
 ## 2.3.15
 
 ### Added
