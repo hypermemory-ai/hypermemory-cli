@@ -24,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 BASE_PATH = "/api/v1/memory"
 TIMEOUT = 30.0
+# A Weekly Summary is counted, drawn and sent while the request waits, on a server that may be doing it for others.
+WEEKLY_SUMMARY_TIMEOUT = 60.0
 
 
 def _drop_none(body: dict[str, Any]) -> dict[str, Any]:
@@ -364,6 +366,23 @@ class HyperMemoryClient:
             "skill_id": skill_id,
         }
         return self.post("/skills", _drop_none(body))
+
+    # ── Weekly Summary ─────────────────────────────────────────
+
+    def weekly_summary(self, time_zone: str | None = None) -> dict:
+        """Whether there is a summary to write now and, if so, the week's entries and the instructions."""
+        params = {"time_zone": time_zone} if time_zone is not None else None
+        return self._request("GET", "/weekly-summary", params=params, timeout=WEEKLY_SUMMARY_TIMEOUT)
+
+    def weekly_summary_check(self, answer: dict, fingerprint: str, time_zone: str | None = None) -> dict:
+        """What is wrong with an answer: {problems, complete, times}."""
+        body = _drop_none({"answer": answer, "fingerprint": fingerprint, "time_zone": time_zone})
+        return self._request("POST", "/weekly-summary/check", json=body, timeout=WEEKLY_SUMMARY_TIMEOUT)
+
+    def weekly_summary_send(self, answer: dict, fingerprint: str, time_zone: str | None = None) -> dict:
+        """Has the email made and sent: {sent, problems}. A second request for the same week sends nothing."""
+        body = _drop_none({"answer": answer, "fingerprint": fingerprint, "time_zone": time_zone})
+        return self._request("POST", "/weekly-summary", json=body, timeout=WEEKLY_SUMMARY_TIMEOUT)
 
     # ── Operations ─────────────────────────────────────────────
 

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from ..tasks import Task, hand_over
-from . import agents, claude_plugin, codex_hooks, manifest
+from . import agents, claude_plugin, codex_hooks, manifest, weekly_job
 from .paths import SetupError
 
 
@@ -71,6 +71,8 @@ def finish(*, checked: bool) -> str | None:
         # A project that was deleted since has nothing to trust.
         if entry["scope"] == "project" and Path(entry["base"]).is_dir() and not _claude_trusts(entry["base"]):
             hand_over(claude_task(entry["base"]))
+    if any(entry["scope"] == "user" and entry.get("hooks") for entry in installs.get("claude", [])):
+        weekly_job.offer()
     if not ready:
         return "HyperMemory works in Codex as soon as you approved its hooks."
     verb = "works" if checked else "is set up"

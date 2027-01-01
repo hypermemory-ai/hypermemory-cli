@@ -25,12 +25,13 @@ class ApiError(Exception):
     """A HyperMemory API call that did not succeed; `kind` is auth, network, or http.
 
     `refused` is True when the server rejected the request itself, so that sending the same
-    one again cannot succeed."""
+    one again cannot succeed. `status` is the HTTP status of a server that answered."""
 
-    def __init__(self, kind: str, message: str, *, refused: bool = False) -> None:
+    def __init__(self, kind: str, message: str, *, refused: bool = False, status: int | None = None) -> None:
         super().__init__(message)
         self.kind = kind
         self.refused = refused
+        self.status = status
 
 
 NOT_LOGGED_IN = "hm is not logged in (run `hm login`)"
@@ -69,6 +70,7 @@ def _api_error(method: str, path: str, error: HyperMemoryError, refresh_outcome:
         "http",
         f"{where} returned HTTP {error.status}: {error.message[:300]}",
         refused=error.exit_code == ExitCode.REJECTED and error.retryable is not True,
+        status=error.status,
     )
 
 

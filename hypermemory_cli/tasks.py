@@ -51,9 +51,10 @@ def _answer(question: str) -> str | None:
         return None
 
 
-def _says_yes() -> bool | None:
+def ask_yes_no(question: str) -> bool | None:
+    """The person's yes or no; None when the input ended."""
     while True:
-        answer = _answer("Have you done this? (y/n): ")
+        answer = _answer(question)
         if answer is None:
             return None
         if answer in ("y", "yes"):
@@ -68,7 +69,7 @@ def _seen(task: Task) -> bool | None:
 
 
 def _ask(task: Task) -> bool:
-    said = _says_yes()
+    said = ask_yes_no("Have you done this? (y/n): ")
     if said is None:
         return False
     if said:

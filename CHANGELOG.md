@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.18
+
+### Added
+
+- The Weekly Summary, for the accounts it is open for so far. On Fridays at 4 pm Claude writes what your week added up
+  to, from your own memories, and HyperMemory sends it to you as an email. `hm setup` asks once whether you want it,
+  and Claude then adds the job to the Claude desktop app. `hm weekly-summary on` and `off` change your mind.
+
 ## 2.3.17
 
 ### Changed

@@ -203,6 +203,7 @@ from . import tabular as tabular
 from . import timeline as timeline
 from . import tokens as tokens
 from . import upload as upload
+from . import weekly_summary as weekly_summary
 
 app.command(name="help")(guide.help_command)
 app.command()(guide.man)
@@ -221,7 +222,7 @@ def _arrange(typer_app: typer.Typer, panels: dict[str, str] | None) -> None:
     for group in typer_app.registered_groups:
         sub = group.typer_instance
         if sub is not None:
-            if panels is not None:
+            if panels is not None and group.hidden is not True:
                 group.rich_help_panel = panels[str(sub.info.name)]
             _arrange(sub, None)
 

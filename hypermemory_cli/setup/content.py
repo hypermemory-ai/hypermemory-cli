@@ -68,9 +68,13 @@ _READ_COMMANDS = ("recall", "overview", "nodes", "find", "relationships", "timel
 _WRITE_COMMANDS = ("store", "update", "relate", "forget", "timeline-write")
 # Choosing the project's organization happens after the person named it, so it needs no second yes.
 _ORG_COMMANDS = ("list", "show", "use")
+# The Friday job of the Weekly Summary runs while nobody is there. What it sends goes only to the person's own
+# address, and only after they turned it on.
+_WEEKLY_COMMANDS = ("start", "entries", "check", "send", "off")
 _MEMORY_COMMANDS = (*_READ_COMMANDS, *_WRITE_COMMANDS, *(f"org {command}" for command in _ORG_COMMANDS))
+_CLAUDE_COMMANDS = (*_MEMORY_COMMANDS, *(f"weekly-summary {command}" for command in _WEEKLY_COMMANDS))
 # The skill writes `hm --json COMMAND`, the instructions `hm COMMAND`; a rule matches the command as it is written.
-CLAUDE_ALLOW = tuple(f"Bash({hm} {command} *)" for hm in ("hm", "hm --json") for command in _MEMORY_COMMANDS)
+CLAUDE_ALLOW = tuple(f"Bash({hm} {command} *)" for hm in ("hm", "hm --json") for command in _CLAUDE_COMMANDS)
 
 
 def codex_rules() -> str:

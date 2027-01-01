@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from . import AGENTS, agents, api, claude_plugin, cloud, codex_hooks, codex_plugin, content, manifest
+from . import AGENTS, agents, api, claude_plugin, cloud, codex_hooks, codex_plugin, content, manifest, weekly_job
 from . import skill as skill_cache
 from .fileops import denies_server, has_block, hook_group_index, read_json_object, sha256_file
 from .paths import Layout, SetupError, claude_dir, codex_home, git_root, layout
@@ -358,6 +358,16 @@ def _cloud_check() -> Check:
     return Check("claude cloud", "skip", "not set up; optional, `hm cloud setup` adds it")
 
 
+def _weekly_checks() -> list[Check]:
+    """Whether the Friday job is in the Claude app; nothing for somebody who did not say yes to it."""
+    if not weekly_job.wanted():
+        return []
+    if weekly_job.is_missing():
+        detail = f"the Friday job is not in the Claude app yet. {weekly_job.HOW_IT_GETS_THERE}"
+        return [Check("weekly summary", "warn", detail)]
+    return [Check("weekly summary", "pass", "the Friday job is in the Claude app")]
+
+
 def run(cwd: Path) -> list[Check]:
     checks: list[Check] = [_path_check()]
     cfg, problem = api.load_credentials()
@@ -396,6 +406,7 @@ def run(cwd: Path) -> list[Check]:
             checks.extend(_install_checks(entry))
     if cloud.claude_is_set_up():
         checks.append(_cloud_check())
+    checks += _weekly_checks()
     checks.append(_stage_check(cwd))
     return checks
 

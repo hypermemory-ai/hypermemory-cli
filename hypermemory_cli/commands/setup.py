@@ -468,7 +468,7 @@ def _remove_hm(details: _Details, *, dry_run: bool) -> bool:
     False when another copy could not be removed. Once the program is gone only plain output works:
     its libraries load parts of themselves when they are first needed, and those are gone too.
     """
-    from ..setup import cloud, program, terminal
+    from ..setup import cloud, program, terminal, weekly_job
 
     details.add(f"== hm{' [dry run]' if dry_run else ''}")
     removal = program.how_to_remove(program.running())
@@ -480,6 +480,9 @@ def _remove_hm(details: _Details, *, dry_run: bool) -> bool:
         raise SetupError("your sign-in could not be removed from the system keyring; unlock it and run this again")
     for name in ("hook-state", "skill-cache"):
         shutil.rmtree(hm_config_dir() / name, ignore_errors=True)
+    note = weekly_job.forget()
+    if note is not None:
+        typer.echo(note)
     details.add("  removed your sign-in and settings from this computer")
     # The note about it stays as well: it is still true, and an install after this one has nothing to do there.
     if cloud.status() in (cloud.DONE, cloud.OPENED):

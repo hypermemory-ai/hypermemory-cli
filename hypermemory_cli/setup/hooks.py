@@ -43,10 +43,10 @@ from typing import Any
 
 from .. import org_memory, projects
 from ..errors import HyperMemoryError
-from . import api, content, manifest, messages, usage
+from . import api, content, manifest, messages, usage, weekly_job
 from . import skill as skill_cache
 from .fileops import atomic_write
-from .paths import WRITER_AGENT_NAME, codex_home, hook_state_dir
+from .paths import WRITER_AGENT_NAME, SetupError, codex_home, hook_state_dir
 from .usage import read_jsonl
 
 # Each step of the prompt hook's recall: the request, at most one OAuth refresh after a 401,
@@ -377,6 +377,11 @@ def session_start(agent: str, payload: dict[str, Any]) -> HookResult:
     if question is not None:
         parts.append(question)
     if agent == "claude":
+        try:
+            if weekly_job.is_missing():
+                parts.append(weekly_job.INSTRUCTION)
+        except (SetupError, OSError) as exc:
+            result.notes.append(f"HyperMemory: the Weekly Summary job could not be checked: {exc}")
         parts.append(content.claude_session_instructions())
     else:
         parts.append(_skill_section(agent, result.notes))
