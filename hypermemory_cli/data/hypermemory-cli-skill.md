@@ -1,6 +1,6 @@
 ---
 name: hypermemory-cli
-version: 0.13.5
+version: 0.13.6
 description: >-
   Persistent memory graph for AI agents via the hm CLI. Shell-based store,
   recall, traverse, relate, and graph hygiene. Use when the agent runs hm
@@ -102,7 +102,7 @@ the user's own results are still valid.
 
 | Command | Purpose |
 |---------|---------|
-| `hm overview` | Graph stats — first message |
+| `hm overview` | Graph stats and the user's processes — first message |
 | `hm recall "query" [--max-results N] [--force-regex] [--session-id S] [--org ID\|none]` | Search — before store |
 | `hm org list\|use\|show\|clear` | Organization memory binding for this project |
 | `hm nodes KEY... [--no-relationships] [--no-duplicates] [--relationship-detail full] [--participant-limit N] [--enrichment-history] [--session-relationships]` | Full node details for known exact keys |
@@ -190,7 +190,7 @@ When asked to install or update HyperMemory instructions, run `hm skill get`.
 
 ```
 user person organization component event decision concept artifact
-project technology preference fact skill
+project technology preference fact skill rule procedure process goal
 ```
 
 `--type` is one canonical ontology class, not a free-form label. Do not invent
@@ -200,6 +200,56 @@ HyperMemory resolves invalid or missing input internally before persistence.
 **Key format:** `{type}_{name}` — e.g. `decision_jwt_auth`, `person_alice`
 
 **Singleton:** `user_profile`
+
+---
+
+## Processes
+
+A process is work with several steps that is run again and again: setting up a
+confirmed tour, closing the month. Each has exactly one node of the class
+`process`, which names every step in order. A single step or a short how-to is
+a `procedure`; work done once is an `event`.
+
+**Find.** `hm overview` lists the processes (`processes`: key, name,
+description). When the user asks to run or change one, read its node with
+`hm nodes KEY` and work from that: `hm recall` alone can miss steps and mixes in
+other nodes. Search with `hm recall` only when the list says
+`processes_complete: false` or names nothing that fits. An organization's
+processes are listed in that organization's overview (`hm overview --org ID`);
+read the process and its steps with the same `--org ID`.
+
+**Write.** Key `process_{name}`. The description says what the process
+achieves and when to use it, in the user's words, in the first 300 characters
+(the list shows no more). `data`: `goal`, `use_when`, `preconditions`,
+`rules`, `steps`, `done_when`, `verified_at`. Every step has an `id`, a
+`title` and a `done_when` that can be checked, and `depends_on` when it needs
+more than the step before it. An `id` is permanent: a step added between `07`
+and `08` is `07a`.
+
+- **Up to 15 steps:** everything is in the process node, with each step's
+  instructions in `steps`.
+- **More than 15 steps, or a node over about 30 KB:** the process node is the
+  overview, and each step has its own `procedure` node,
+  `procedure_{process}_step_{id}` (`…_step_07`); documents skip keys of
+  exactly this form when they link. In the overview each step keeps `id`,
+  `title`, `key` (its step node) and `done_when`. The step node's description
+  is one line on what the step does; its `data` holds `process`, `step`,
+  `instructions`, `inputs`, `links`, `checks` and `done_when`. Store the
+  overview first, then the steps, each with a relationship to the overview.
+
+A step changes in one place: its step node when it has one, else `steps`. When
+its title, order or `done_when` changes, change the overview too.
+`hm update --data` replaces the whole `data`, so read the node first and send all of it.
+
+**Run.** Read the process node, check its preconditions, then take the steps
+in order and read a step's node right before doing that step. Keep the
+progress of one run in its own node, `event_{process}_{yyyy_mm_dd}` (`data`:
+`process`, `status`, `current_step`, `done`, `results`, `open`), and update it
+after every step, so another session can continue from it; look for an
+unfinished run before starting a new one. Never write progress into the
+process node, and keep a run of an organization's process in the user's own
+memory. When a check fails or a step no longer fits, stop and tell the user;
+change the process only when they agree.
 
 ---
 

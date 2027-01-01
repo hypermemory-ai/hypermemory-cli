@@ -8,7 +8,8 @@ from . import _client, _out, app, parse_json_option
 
 _TYPES = (
     "user, person, organization, component, event, decision, concept,"
-    " artifact, project, technology, preference, fact, skill"
+    " artifact, project, technology, preference, fact, skill,"
+    " rule, procedure, process, goal"
 )
 
 

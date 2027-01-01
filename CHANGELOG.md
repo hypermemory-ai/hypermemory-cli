@@ -2,6 +2,12 @@
 
 ## 2.3.15
 
+### Added
+
+- Processes: work with several steps that is run again and again. The instructions for your agent say how to find a
+  process in `hm overview`, how to write one (up to 15 steps in one memory, more with a memory per step), and how to
+  save the progress of a run so another conversation can continue it.
+
 ### Changed
 
 - Installing is one command and one sign-in in your browser. The installer asks nothing any more: it installs uv

@@ -460,7 +460,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "type": "string",
                     "description": (
                         "user, person, organization, component, event, decision, concept, artifact, "
-                        "project, technology, preference, fact, skill"
+                        "project, technology, preference, fact, skill, rule, procedure, process, goal"
                     ),
                 },
                 "data": {**_OBJECT, "description": "Structured metadata."},
