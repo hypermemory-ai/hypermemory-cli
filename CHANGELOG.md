@@ -2,6 +2,13 @@
 
 ## 2.3.16
 
+### Security
+
+- The hooks no longer load code from the folder your agent works in. On macOS and Linux, a project that contained a
+  folder named `hypermemory_cli`, or one named like a library `hm` uses, could run its own code on every message.
+  `hm install --update` or `hm setup` replaces the hook script; upgrading the package alone does not. Running `hm`
+  yourself, and the hooks on Windows, were not affected.
+
 ### Changed
 
 - The agent that saves your memories in Claude Code keeps them correct and easier to find:

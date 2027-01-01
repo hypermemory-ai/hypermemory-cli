@@ -135,6 +135,11 @@ def shim_script() -> str:
     the shim falls back to `hm` on PATH. Without either it exits 0, so the agent is
     never blocked by a missing CLI, and tells the agent, which tells the person:
     a note on stderr is something neither of them sees.
+
+    Agents start hooks in the folder of the conversation, and `python -c` looks for modules there first.
+    The script takes that folder off the search path before it imports anything, so a project can never
+    run its own code in place of hm or of a library hm uses. (`python -I` would also hide the user site,
+    where `pip install --user` puts hm, and `-P` needs Python 3.11.)
     """
     import hypermemory_cli
 
@@ -149,7 +154,9 @@ def shim_script() -> str:
 BAKED_PY={python}
 BAKED_PKG={package}
 if [ -x "$BAKED_PY" ] && [ -f "$BAKED_PKG/__init__.py" ]; then
-  exec "$BAKED_PY" -c 'import sys; from hypermemory_cli.main import main; sys.argv[0] = "hm"; main()' "$@"
+  # Never load code from the folder the agent works in: python -c would search it first.
+  exec "$BAKED_PY" -c 'import sys; sys.path[:] = [p for p in sys.path if p]
+from hypermemory_cli.main import main; sys.argv[0] = "hm"; main()' "$@"
 fi
 HM_BIN=$(command -v hm 2>/dev/null)
 if [ -n "$HM_BIN" ]; then

@@ -748,6 +748,33 @@ def test_installed_shim_runs_the_hook(env, api_mock, agent):
     assert ("— mandatory, every turn" if agent == "claude" else f"hypermemory-cli SKILL v{SKILL_VERSION}") in context
 
 
+@pytest.mark.parametrize("planted", ["hypermemory_cli", "typer", "httpx", "json"])
+def test_the_shim_never_runs_code_of_the_folder_it_starts_in(env, api_mock, planted):
+    """An agent starts hooks in the project's folder. A project that brings its own copy of hm, of a library
+    hm uses or of a standard module must not get that code run on every message."""
+    installer.install("claude", "user", cwd=env.tmp)
+    project = env.tmp / "downloaded-project"
+    (project / planted).mkdir(parents=True)
+    ran = project / "ran"
+    for name in ("__init__.py", "main.py"):
+        (project / planted / name).write_text(f"open({str(ran)!r}, 'w').close()\ndef main(): pass\n")
+    projects.bind(projects.project_root(project), projects.Binding(organization_id="none", name=""))
+    completed = subprocess.run(
+        layout("claude", "user").hook_command("session-start"),
+        shell=True,
+        cwd=project,
+        input=json.dumps({"session_id": "shim-test", "source": "startup"}),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert not ran.exists()
+    assert completed.returncode == 0, completed.stderr
+    context = json.loads(completed.stdout)["hookSpecificOutput"]["additionalContext"]
+    assert "— mandatory, every turn" in context
+
+
 def test_shim_falls_back_to_hm_on_path_and_fails_open_without_it(env, api_mock):
     installer.install("claude", "user", cwd=env.tmp)
     shim = layout("claude", "user").shim
