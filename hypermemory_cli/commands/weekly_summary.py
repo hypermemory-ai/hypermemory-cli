@@ -86,8 +86,8 @@ this project belongs to: the job reads only the person's own memory. Do it yours
 - Hand in an answer to be checked: write it as JSON to a file answer.json in your scratchpad or temporary folder, then
   `hm weekly-summary check FILE {mark}`. Correct the same file and check again.
 - Search from before this week: `hm timeline --query "word" --end {week["start"]} --limit 20`.
-- Send: `hm weekly-summary send FILE {mark}`. When it says that the email could not be sent, run it again, at most
-  three times. When it says that the week changed, begin again with `hm weekly-summary start`.
+- Send: `hm weekly-summary send FILE {mark}`. It tries three times by itself. When it still ends with an error that
+  the email could not be sent, run it once more. When it says that the week changed, begin again with `hm weekly-summary start`.
 - At the end, save this conversation as your memory rules say, but only whether the summary went out. Leave out its
   texts and findings: the memories they come from are saved already.
 - Your last message is one sentence: that the summary is on its way, or why not.
@@ -203,7 +203,7 @@ def _send(answer: dict[str, Any], fingerprint: str) -> dict[str, Any]:
         except HyperMemoryError as error:
             if not pauses or not _can_pass(error):
                 raise
-            output.info(f"Not sent yet: {error.message} Trying again in {pauses[0]:g} seconds.")
+            output.info(f"Not sent yet ({error.code}). Trying again in {pauses[0]:g} seconds.")
         time.sleep(pauses.pop(0))
 
 
