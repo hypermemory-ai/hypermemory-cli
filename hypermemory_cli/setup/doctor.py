@@ -278,7 +278,7 @@ def _replaced_check(label: str, entry: dict[str, Any]) -> Check:
         return Check(f"{label} plugin", "warn", f"could not check for the HyperMemory plugin: {exc}")
     if existing:
         detail = "; ".join(item.describe() for item in existing)
-        fix = f"run `hm setup {agent}` in a terminal and answer yes to remove it"
+        fix = f"`hm setup {agent}` removes it"
         return Check(f"{label} plugin", "warn", f"HyperMemory is in {title} twice: {detail}; {fix}")
     return Check(f"{label} plugin", "pass", "no HyperMemory plugin or MCP connector next to the CLI")
 
@@ -355,7 +355,7 @@ def _cloud_check() -> Check:
     if status == cloud.OPENED:
         detail = "hm opened the page that sets it up; if you did not press Send there, run `hm cloud setup`"
         return Check("claude cloud", "skip", detail)
-    return Check("claude cloud", "skip", "not set up (run `hm cloud setup`)")
+    return Check("claude cloud", "skip", "not set up; optional, `hm cloud setup` adds it")
 
 
 def run(cwd: Path) -> list[Check]:

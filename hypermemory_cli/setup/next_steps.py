@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import agents, cloud, codex_hooks, manifest
+from . import agents, codex_hooks, manifest
 from .paths import SetupError
 
 CODEX_APPROVE = (
@@ -16,7 +16,6 @@ CODEX_APPROVE = (
     "under Settings > Hooks, or enter /hooks in `codex`."
 )
 CLAUDE_TRUST = "Claude asks once whether you trust this project's hooks. Say yes."
-CLOUD = "Claude's cloud sessions do not have HyperMemory yet. `hm cloud setup` adds it."
 
 
 def _waits_for_approval(entries: list[dict[str, Any]]) -> bool:
@@ -49,8 +48,6 @@ def lines(*, checked: bool) -> list[str]:
     scopes = {entry["scope"] for entry in installs.get("claude", [])}
     if "project" in scopes:
         steps.append(CLAUDE_TRUST)
-    if "user" in scopes and cloud.status() is None:
-        steps.append(CLOUD)
     if not ready:
         return [*steps, "Then HyperMemory works in every new Codex conversation."]
     verb = "works" if checked else "is set up"

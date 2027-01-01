@@ -5,7 +5,6 @@
 #   2. signs you in, in your browser
 #   3. sets up your agents: rules, hooks, skill and permissions (`hm setup`)
 #   4. checks the result (`hm doctor`)
-#   5. opens the page that sets up Claude's cloud sessions, once (`hm cloud setup`)
 #
 # Usage: curl -fsSL https://docs.hypermemory.io/install.sh | sh
 #        curl -fsSL https://docs.hypermemory.io/install.sh | sh -s claude codex
@@ -177,13 +176,6 @@ main() {
     # ── 4. Does it work? ─────────────────────────────────────────────────────────
 
     quietly "$bin_dir/hm" doctor || stop "fix what is marked FAIL above, then run \`hm doctor\` again."
-
-    # ── 5. Claude's cloud sessions ───────────────────────────────────────────────
-
-    # Opens one page, the first time only. HyperMemory works here whatever comes of it.
-    if [ "$1" != "--hm-only" ] && has_tty; then
-        "$bin_dir/hm" cloud setup --offer </dev/tty || say "Claude's cloud sessions are not set up. \`hm cloud setup\` tries again."
-    fi
 
     case ":$path_before:" in
         *":$bin_dir:"*) ;;

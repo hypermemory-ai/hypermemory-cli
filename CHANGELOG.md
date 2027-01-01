@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.3.17
+
+### Changed
+
+- An install leaves nothing to do by hand. It no longer opens the page for Claude's cloud sessions or says that
+  they lack HyperMemory: only you can change your cloud environment. `hm cloud setup` still does it when you want
+  it.
+- Nothing tells you to remove the HyperMemory plugin or connector from your Claude account any more. Claude lets no
+  program remove either there, so `hm` switches them off on your computer, by itself.
+
+### Fixed
+
+- `hm setup claude` also removes a HyperMemory connector from the Claude desktop app's own settings. The app's Code
+  tab loaded it next to `hm`, so memory was searched and saved twice. Your other connectors stay.
+
 ## 2.3.16
 
 ### Security

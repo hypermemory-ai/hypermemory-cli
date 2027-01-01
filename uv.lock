@@ -240,7 +240,7 @@ wheels = [
 
 [[package]]
 name = "hypermemory-cli"
-version = "2.3.16"
+version = "2.3.17"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },

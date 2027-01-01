@@ -37,15 +37,10 @@ def _open_session() -> bool:
     return True
 
 
-def _during_install() -> None:
-    """Once, for a person whose Claude has HyperMemory here. Asks nothing, and waits for nothing."""
-    if cloud.claude_is_set_up() and _person_is_here() and cloud.status() is None:
-        _open_session()
-
-
 @cloud_app.command(
     epilog="""[bold]What it does[/bold]
-  Claude's cloud sessions run on a machine of their own, without the files
+  Optional, and never part of an install, because Claude lets only you change
+  your cloud environment. Claude's cloud sessions run on a machine of their own, without the files
   hm setup wrote here. This opens a new cloud session with a request filled
   in. Press Send: Claude proposes a few lines for the setup script of your
   cloud environment, and you approve them on a card. Claude also says so
@@ -70,16 +65,11 @@ def setup(
     print_only: Annotated[
         bool, typer.Option("--print", help="Only print a setup script that downloads nothing, to paste yourself.")
     ] = False,
-    during_install: Annotated[
-        bool, typer.Option("--offer", hidden=True, help="Only when it was never done (used by install.sh).")
-    ] = False,
 ) -> None:
     """Set up HyperMemory for Claude's cloud sessions: opens a session that does it."""
     try:
         if print_only:
             typer.echo(cloud.script(), nl=False)
-        elif during_install:
-            _during_install()
         elif output.json_mode() or not _person_is_here():
             # Nobody at a terminal: what to open and enter, as data.
             _out(

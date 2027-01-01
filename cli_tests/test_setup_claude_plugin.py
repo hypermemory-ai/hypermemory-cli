@@ -235,3 +235,54 @@ def test_doctor_reports_both(env, api_mock):
     assert plugin_check().status == "pass"
     _claude(env, [{"id": PLUGIN, "scope": "user", "enabled": True}])
     assert plugin_check().status == "warn" and PLUGIN in plugin_check().detail
+
+
+# ── The Claude desktop app's own connectors, which its Code tab loads too ────
+
+
+def _desktop(text: str) -> Path:
+    path = claude_plugin.desktop_config()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def test_the_desktop_apps_connector_goes_and_the_rest_of_its_file_stays(env, api_mock):
+    _claude(env, [])
+    bridge = {"command": "npx", "args": ["-y", "mcp-remote", MCP["url"]]}
+    other = {"command": "other"}
+    path = _desktop(json.dumps({"preferences": {"a": 1}, "mcpServers": {"hypermemory": bridge, "other": other}}))
+    dry = _setup("claude", "--dry-run")
+    assert "MCP connector hypermemory, in the Claude desktop app" in dry.output and "hypermemory" in path.read_text()
+    result = _setup()
+    assert result.exit_code == 0, result.output
+    (said,) = [line for line in result.output.splitlines() if "Replaced" in line]
+    assert said.startswith("Replaced the HyperMemory MCP connector in Claude Code (also in the Claude desktop app)")
+    assert json.loads(path.read_text()) == {"preferences": {"a": 1}, "mcpServers": {"other": other}}
+    assert "Replaced" not in _setup().output
+
+
+def test_an_unreadable_desktop_file_is_left_alone_and_named(env, api_mock):
+    _claude(env, [])
+    path = _desktop("{broken")
+    result = _setup("claude", "--verbose")
+    assert result.exit_code == 0, result.output
+    assert path.read_text() == "{broken" and str(path) in result.output
+
+
+def test_a_project_setup_leaves_the_desktop_app_alone(env, api_mock, monkeypatch):
+    project = git_init(env.tmp / "project")
+    monkeypatch.chdir(project)
+    _claude(env, [])
+    path = _desktop(json.dumps({"mcpServers": {"hypermemory": MCP}}))
+    assert _setup("claude", "--scope", "project").exit_code == 0
+    assert "hypermemory" in path.read_text()
+
+
+@pytest.mark.parametrize("arguments", [(), ("--verbose",)])
+def test_nobody_is_sent_to_their_claude_account_to_remove_something(env, api_mock, arguments):
+    _claude(env, [{"id": "hypermemory@synced", "scope": "synced", "enabled": True}])
+    _state(env, {"claudeAiMcpEverConnected": ["claude.ai HyperMemory"], "mcpServers": {"memory": MCP}})
+    result = _setup("claude", *arguments)
+    assert result.exit_code == 0, result.output
+    assert "customize/plugins" not in result.output and "remove it" not in result.output

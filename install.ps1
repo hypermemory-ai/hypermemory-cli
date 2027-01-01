@@ -125,11 +125,6 @@ function Install-HyperMemory {
 
     Write-Host "`n== Checking the result"
     Invoke-Checked $hm @('doctor')
-    # Opens one page, the first time only. HyperMemory works here whatever comes of it.
-    if (-not $HmOnly) {
-        & $hm cloud setup --offer
-        if ($LASTEXITCODE -ne 0) { Write-Host "Claude's cloud sessions are not set up. hm cloud setup tries again." }
-    }
     Write-Host ''
     Write-Host 'New PowerShell windows will find hm.'
     if (-not $HmOnly) { Invoke-Checked $hm @('next-steps') }

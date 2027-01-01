@@ -1,11 +1,13 @@
 """The HyperMemory plugin and MCP connector in Claude Code, which the CLI setup replaces.
 
 People use either the plugin or the CLI: with both, every message is recalled and saved twice.
-`hm setup claude` finds what is there, asks, and on a yes removes it after the CLI is in place.
+`hm setup claude` finds what is there and removes it after the CLI is in place, without a question.
 
-Claude Code removes its own plugins and connectors (`claude plugin`, `claude mcp`). It cannot remove
-what belongs to the person's Claude account: a plugin synced from there is turned off on this
-computer, and the notes say where to remove it for good.
+Claude Code removes its own plugins and connectors (`claude plugin`, `claude mcp`). The Claude desktop app
+keeps its connectors in a file of its own, which its Code tab loads too; no command edits that one, so this
+module does. What belongs to the person's Claude account cannot be removed by any program: a plugin synced
+from there is turned off on this computer, and the installer blocks a connector from there. Neither leaves
+the person anything to do.
 """
 
 from __future__ import annotations
@@ -14,19 +16,18 @@ import json
 import os
 import re
 import shutil
-import shutil
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from .fileops import BLOCK_BEGIN, atomic_write, read_json_object
+from .fileops import BLOCK_BEGIN, atomic_write, read_json_object, write_json_object
 from .paths import SetupError, claude_dir
 
 PLUGIN_NAME = "hypermemory"
 DOMAIN = "hypermemory.io"
-ACCOUNT_PLUGINS = "https://claude.ai/customize/plugins"
 ACCOUNT_CONNECTORS = "https://claude.ai/customize/connectors"
 COMMAND_TIMEOUT = 60.0
 # The task plugin 2.17 had the Claude app schedule, and the helper it ran.
@@ -45,7 +46,8 @@ class Existing:
 
     kind: str  # plugin, connector, instructions, helper or data
     name: str  # plugin id, connector name, or file path
-    scope: str = "user"  # Claude Code's: user, project, local; synced for a plugin from the Claude account
+    # Claude Code's: user, project, local; synced for a plugin from the Claude account; desktop for the Claude app
+    scope: str = "user"
     folder: Path | None = None  # the project it belongs to; None for every project
 
     def describe(self) -> str:
@@ -58,6 +60,8 @@ class Existing:
         what = "plugin" if self.kind == "plugin" else "MCP connector"
         if self.scope == "synced":
             return f"{what} {self.name}, from your Claude account"
+        if self.scope == "desktop":
+            return f"{what} {self.name}, in the Claude desktop app"
         personal = " (only for you)" if self.scope == "local" else ""
         return f"{what} {self.name}, in {self.folder or 'every project'}{personal}"
 
@@ -72,6 +76,17 @@ def _state_file() -> Path:
     """Where Claude Code keeps its connectors and the projects it knows."""
     configured = os.environ.get("CLAUDE_CONFIG_DIR")
     return (Path(configured).expanduser() if configured else Path.home()) / ".claude.json"
+
+
+def desktop_config() -> Path:
+    """Where the Claude desktop app keeps the connectors that run on this computer."""
+    if sys.platform == "darwin":
+        folder = Path.home() / "Library" / "Application Support"
+    elif os.name == "nt":
+        folder = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+    else:
+        folder = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return folder / "Claude" / "claude_desktop_config.json"
 
 
 def _object(value: Any) -> dict[str, Any]:
@@ -155,6 +170,24 @@ def _connectors(state: dict[str, Any], folders: list[Path], notes: list[str]) ->
     return found
 
 
+def _desktop_connectors(notes: list[str]) -> list[Existing]:
+    """Those of the Claude desktop app, which its Code tab loads next to Claude Code's own."""
+    try:
+        config = read_json_object(desktop_config()) or {}
+    except (SetupError, OSError) as exc:
+        notes.append(f"not checked for a HyperMemory connector: {exc}")
+        return []
+    return _ours(config.get("mcpServers"), "desktop")
+
+
+def _remove_from_desktop(name: str) -> None:
+    """Take one connector out of the desktop app's file. Read again, because the app writes that file as well."""
+    path = desktop_config()
+    config = read_json_object(path) or {}
+    if _object(config.get("mcpServers")).pop(name, None) is not None:
+        write_json_object(path, config)
+
+
 def _repository(folder: Path) -> Path:
     """The repository `folder` is in, or the folder itself."""
     return next((parent for parent in (folder, *folder.parents) if (parent / ".git").exists()), folder)
@@ -229,6 +262,8 @@ def find(scope: str, cwd: Path) -> Findings:
             if scope == "user" or plugin.folder is None or plugin.folder.resolve() == here:
                 findings.existing.append(plugin)
     findings.existing += _connectors(state, folders, findings.notes)
+    if scope == "user":  # the app has one list, for every project
+        findings.existing += _desktop_connectors(findings.notes)
     findings.existing += _leftovers(folders, findings.notes)
     return findings
 
@@ -249,12 +284,11 @@ def remove(item: Existing) -> list[str]:
     """Remove one thing; what was done, and what is left for the person to do."""
     if item.kind == "plugin" and item.scope == "synced":
         _claude("plugin", "disable", item.name, "--scope", "user")
-        return [
-            f"turned off {item.describe()}",
-            f"note: to remove it from your account too, so it is gone on every device, open {ACCOUNT_PLUGINS}",
-        ]
+        return [f"turned off {item.describe()}, on this computer"]
     if item.kind == "plugin":
         _claude("plugin", "uninstall", item.name, "--scope", item.scope, cwd=item.folder)
+    elif item.kind == "connector" and item.scope == "desktop":
+        _remove_from_desktop(item.name)
     elif item.kind == "connector":
         _claude("mcp", "remove", item.name, "--scope", item.scope, cwd=item.folder)
     elif item.kind == "instructions":

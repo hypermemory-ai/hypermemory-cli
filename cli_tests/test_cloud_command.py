@@ -1,4 +1,4 @@
-"""`hm cloud setup`: the page it opens, once during an install, and what remembers it."""
+"""`hm cloud setup`: the page it opens, only when asked for, and what remembers it."""
 
 # ruff: noqa: F811  (pytest fixtures are imported from setup_env)
 
@@ -13,7 +13,7 @@ import pytest
 from hypermemory_cli import auth
 from hypermemory_cli.commands import cloud as command
 from hypermemory_cli.main import app
-from hypermemory_cli.setup import cloud, content, doctor, next_steps
+from hypermemory_cli.setup import cloud, content, doctor
 
 from .conftest import make_runner
 from .setup_env import API, api_mock, env, real_config_untouched  # noqa: F401  (fixtures)
@@ -77,43 +77,24 @@ def test_with_nobody_there_it_prints_it_as_data(env):
     assert cloud.status() is None
 
 
-def test_an_install_opens_it_once(desk, api_mock):
-    assert _run("--offer").stdout == ""  # HyperMemory is not in Claude here
-    runner.invoke(app, ["setup", "claude"])
-    assert "press Send" in _run("--offer").stdout
-    assert _run("--offer").stdout == ""
-    assert len(desk) == 1
+def test_a_setup_opens_nothing_and_leaves_nothing_to_do(desk, api_mock):
+    result = runner.invoke(app, ["setup", "claude"])
+    assert result.exit_code == 0, result.output
+    assert desk == [] and cloud.status() is None
+    assert result.stdout.splitlines() == ["HyperMemory is set up in Claude Code. Every new conversation has it."]
 
 
-@pytest.mark.parametrize("answer", ["done", "skipped"])
-def test_an_answer_given_to_an_older_version_still_counts(desk, api_mock, answer):
-    """2.3.14 also kept which script it was. An older one keeps working, so nobody is sent back."""
-    runner.invoke(app, ["setup", "claude"])
-    env_file = cloud._state_file()
-    env_file.write_text(json.dumps({"answer": answer, "script": "0" * 64}))
-    assert _run("--offer").stdout == "" and desk == []
-    assert "cloud" not in "\n".join(next_steps.lines(checked=True))
-
-
-def test_an_install_with_nobody_there_opens_nothing(env, api_mock, monkeypatch):
-    monkeypatch.setattr(auth, "_open_browser", lambda url: pytest.fail(f"opened {url}"))
-    runner.invoke(app, ["setup", "claude"])
-    assert _run("--offer").stdout == ""
-    assert cloud.status() is None
-
-
-def test_doctor_and_the_end_of_an_install_follow_it(env, api_mock):
+def test_doctor_follows_it(env, api_mock):
     api_mock.get(f"{API}/health").mock(return_value=httpx.Response(200, text="ok"))
     runner.invoke(app, ["setup", "claude"])
 
     def check() -> doctor.Check:
         return {check.name: check for check in doctor.run(env.tmp)}["claude cloud"]
 
-    assert check().status == "skip" and next_steps.CLOUD in next_steps.lines(checked=True)
+    assert check().status == "skip" and "optional" in check().detail
     cloud.remember(cloud.OPENED)
     # hm cannot see whether the person pressed Send, so it does not call that a pass.
     assert check().status == "skip" and "press Send" in check().detail
-    assert next_steps.CLOUD not in next_steps.lines(checked=True)
     cloud.remember(cloud.DONE)
     assert check().status == "pass"
 

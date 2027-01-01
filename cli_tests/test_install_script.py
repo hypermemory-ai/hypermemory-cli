@@ -193,17 +193,15 @@ def test_dash_without_a_terminal_says_what_is_missing(computer):
     assert "hm next-steps" in log.read_text()
 
 
-@pytest.mark.parametrize(("arguments", "offered"), [(["claude"], True), (["--hm-only"], False)])
-def test_the_cloud_setup_comes_after_the_check_and_its_failure_is_no_failure_here(computer, arguments, offered):
+def test_an_install_leaves_claudes_cloud_alone(computer):
+    """Only the person can change a cloud environment, so an install neither opens it nor speaks of it."""
     log = _uv_that_installs_hm(computer)
-    hm = computer.parent / "tools" / "hm"
-    hm.write_text(hm.read_text() + '\nif [ "$1" = cloud ]; then exit 1; fi\n')
-    code, output = _run_at_a_terminal(computer, *arguments)
+    code, output = _run_at_a_terminal(computer, "claude")
     assert code == 0, output
     calls = log.read_text().splitlines()
-    assert ("hm cloud setup --offer" in calls) is offered
-    assert ("tries again" in output) is offered
-    assert calls[-1] == ("hm next-steps" if offered else "hm doctor")
+    assert not [call for call in calls if "cloud" in call] and calls[-1] == "hm next-steps"
+    for installer in (SCRIPT, SCRIPT.with_name("install.ps1")):
+        assert "cloud setup" not in installer.read_text()
 
 
 def test_only_the_sign_in_reads_the_terminal(computer):
@@ -215,7 +213,6 @@ def test_only_the_sign_in_reads_the_terminal(computer):
     assert code == 0, output
     assert [line for line in log.read_text().splitlines() if line.startswith("terminal")] == [
         "terminal: login",
-        "terminal: cloud",
     ]
 
 

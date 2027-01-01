@@ -164,6 +164,8 @@ def _say_replaced(agent: str, existing: list[Existing]) -> None:
         typer.echo(f"Removed {named(existing)} in {REGISTRY[agent].title}: hm does its job now.")
         return
     projects = sorted({str(item.folder) for item in existing if item.scope == "project" and item.folder})
+    if any(item.scope == "desktop" for item in existing):
+        projects.insert(0, "the Claude desktop app")
     where = f" (also in {', '.join(projects)})" if projects else ""
     typer.echo(
         f"Replaced {named(existing)} in {REGISTRY[agent].title}{where}, so nothing is saved twice. "
@@ -240,6 +242,7 @@ def _summary(outcomes: list[_Outcome], details: _Details) -> None:
 [bold]Replaces[/bold]
   claude, codex: use either the HyperMemory plugin or MCP connector, or this CLI. When one is already
   there, setup installs the CLI, removes the other and says so in one line, with how to undo it.
+  That includes a connector in the Claude desktop app's own settings.
 
   Other hooks are never touched.
 

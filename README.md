@@ -377,8 +377,11 @@ into `CLAUDE.md` files. People use one or the other: with both, every message is
 says what was replaced, in which projects, and how to undo it: `hm uninstall claude`, then add the plugin or
 connector again. `hm setup claude --dry-run` shows it before anything changes.
 
-A plugin that comes from your Claude account is turned off on this computer; remove it for good at
-<https://claude.ai/customize/plugins>. `hm doctor` warns while both are there.
+That includes a connector in the Claude desktop app's own settings (`claude_desktop_config.json`), which the
+app's Code tab loads too. The app's chats cannot run `hm`, so they no longer have HyperMemory through it.
+
+A plugin that comes from your Claude account is turned off on this computer, and you have nothing to do. Claude
+lets no program remove it from the account; `hm doctor` warns when it is turned on again.
 
 **A HyperMemory connector on your Claude account** is there for Claude's cloud sessions and chats, so leave
 it connected. Claude Code on your computer would get it too, next to `hm`. So `hm setup claude` blocks it
@@ -409,7 +412,8 @@ write is recorded in `~/.config/hypermemory/setup-manifest.json`; other hooks an
 #### Claude in the cloud (`hm cloud setup`)
 
 Claude's cloud sessions run on a machine of their own, without the files `hm setup` wrote on your
-computer. The first install opens a new cloud session with a request filled in, and so does this command:
+computer. Setting them up is optional and no part of an install, because Claude lets only you change your cloud
+environment. This command opens a new cloud session with a request filled in:
 
 ```bash
 hm cloud setup            # opens the page; press Send there, and approve Claude's card
