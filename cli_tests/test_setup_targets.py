@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 
 from hypermemory_cli.main import app
 from hypermemory_cli.setup import AGENTS, HOOK_AGENTS, agents, manifest
+from hypermemory_cli.tasks import LINE
 
 from .hermes_env import install_fake_hermes
 from .setup_env import (  # noqa: F401  (fixtures)
@@ -37,8 +38,8 @@ def _fake_binary(env, name: str) -> None:
 
 
 def _summary(stdout: str) -> dict[str, str]:
-    """agent -> status from the summary table at the end of the output."""
-    lines = stdout.split("\nSummary\n", 1)[1].split("\n== ")[0].splitlines()
+    """agent -> status from the summary table near the end of the output; what the person must do comes after it."""
+    lines = stdout.split("\nSummary\n", 1)[1].split("\n== ")[0].split(LINE)[0].splitlines()
     return {line.split()[0]: line.split()[1] for line in lines if line.startswith("  ")}
 
 

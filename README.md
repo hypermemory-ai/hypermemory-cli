@@ -21,7 +21,7 @@
 curl -fsSL https://docs.hypermemory.io/install.sh | sh
 ```
 
-For macOS and Linux. One command and one sign-in in your browser: it asks nothing else. It installs `hm` with a Python of its own (and uv, when that is missing), makes sure every new terminal finds it, runs `hm setup` for every agent it finds and checks the result with `hm doctor`. The first time it also opens the page that sets up [Claude's cloud sessions](#claude-in-the-cloud-hm-cloud-setup). It says what it did in a few lines; `sh -s -- --verbose` shows everything. You can [read the script](https://github.com/hypermemory-ai/hypermemory-cli/blob/main/install.sh) first.
+For macOS and Linux. One command and one sign-in in your browser. Where only you can do something, such as approving the hooks in Codex, it shows the steps and waits until you are done. It installs `hm` with a Python of its own (and uv, when that is missing), makes sure every new terminal finds it, runs `hm setup` for every agent it finds and checks the result with `hm doctor`. It says what it did in a few lines; `sh -s -- --verbose` shows everything. You can [read the script](https://github.com/hypermemory-ai/hypermemory-cli/blob/main/install.sh) first.
 
 On native Windows, open PowerShell and run:
 
@@ -29,7 +29,7 @@ On native Windows, open PowerShell and run:
 irm https://raw.githubusercontent.com/hypermemory-ai/hypermemory-cli/main/install.ps1 | iex
 ```
 
-The installer installs uv when needed, then HyperMemory with its own supported Python, signs you in, sets up detected agents and runs `hm doctor`. As on macOS, it asks nothing and replaces existing HyperMemory plugins or MCP connectors. You can [read the installer](https://github.com/hypermemory-ai/hypermemory-cli/blob/main/install.ps1) first. Kimi integration requires WSL; other Windows agent integrations are still being verified. On Windows, `hm install --update` reports when the installed version is current and opens a progress window for the remaining checks. Updates and the final package removal step of `hm uninstall` run after `hm` exits; the command also prints a log path for the result.
+The installer installs uv when needed, then HyperMemory with its own supported Python, signs you in, sets up detected agents and runs `hm doctor`. As on macOS, it shows you what only you can do, and replaces existing HyperMemory plugins or MCP connectors. You can [read the installer](https://github.com/hypermemory-ai/hypermemory-cli/blob/main/install.ps1) first. Kimi integration requires WSL; other Windows agent integrations are still being verified. On Windows, `hm install --update` reports when the installed version is current and opens a progress window for the remaining checks. Updates and the final package removal step of `hm uninstall` run after `hm` exits; the command also prints a log path for the result.
 
 ```bash
 curl -fsSL https://docs.hypermemory.io/install.sh | sh -s claude codex   # only these agents

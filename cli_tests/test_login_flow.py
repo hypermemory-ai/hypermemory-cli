@@ -23,6 +23,7 @@ from hypermemory_cli.auth import browser_unavailable, login_pkce, parse_pasted_r
 from hypermemory_cli.config import load_config, save_config
 from hypermemory_cli.errors import ExitCode, HyperMemoryError
 from hypermemory_cli.main import app
+from hypermemory_cli.tasks import LINE
 
 API = "https://auth.example.test"
 STATE = "fixed-state-value"
@@ -395,7 +396,7 @@ def desktop(monkeypatch):
 
 
 def test_callback_wins_when_the_browser_is_local(capsys, monkeypatch, desktop):
-    """One line is all that a sign-in without trouble needs."""
+    """The sign-in is set apart as the person's turn, and asks nothing: hm sees by itself when it is done."""
     browser = FakeBrowser({"code": "callback-code"})
     monkeypatch.setattr(webbrowser, "open", browser.open)
     stdin = BlockingStdin()
@@ -410,7 +411,7 @@ def test_callback_wins_when_the_browser_is_local(capsys, monkeypatch, desktop):
     pages = browser.pages()
     assert pages and pages[0][0] == 200 and "Signed in" in pages[0][1]
     said = capsys.readouterr().err
-    assert len(said.splitlines()) == 1 and "page that just opened" in said
+    assert said.count(LINE) == 2 and "page that just opened" in said and "(y/n)" not in said
 
 
 def test_a_person_without_a_page_is_told_how_to_go_on(capsys, monkeypatch, desktop):

@@ -78,6 +78,17 @@ def _state_file() -> Path:
     return (Path(configured).expanduser() if configured else Path.home()) / ".claude.json"
 
 
+def trusts(folder: Path) -> bool:
+    """Whether the person told Claude Code to trust this project, or a folder it is in.
+
+    Claude runs the project's hooks only then.
+    """
+    projects = _object((read_json_object(_state_file()) or {}).get("projects"))
+    real = folder.resolve()
+    names = map(str, (folder, *folder.parents, real, *real.parents))
+    return any(_object(projects.get(name)).get("hasTrustDialogAccepted") is True for name in names)
+
+
 def desktop_config() -> Path:
     """Where the Claude desktop app keeps the connectors that run on this computer."""
     if sys.platform == "darwin":

@@ -40,6 +40,7 @@ import httpx
 
 from .config import load_stored, resolve_api_url, save_config
 from .errors import ExitCode, HyperMemoryError
+from .tasks import LINE
 
 # How long `hm login` waits for the sign-in to finish. The server keeps a
 # pending sign-in for 10 minutes (browser_oauth::sessions::begin_login).
@@ -392,6 +393,7 @@ def _exchange_code(api_url: str, client_id: str, redirect_uri: str, code: str, v
 
 
 def _print_paste_instructions(url: str, redirect_uri: str) -> None:
+    _say(f"\n{LINE}\nYOUR TURN: sign in to HyperMemory\n")
     _say("Open this URL in a browser on any device and sign in:")
     _say()
     _say(f"  {url}")
@@ -441,7 +443,9 @@ def login_pkce(
             _print_paste_instructions(url, redirect_uri)
             _say("Paste the URL (or the code): ", end="")
         elif _open_browser(url):
-            _say("Sign in to HyperMemory on the page that just opened in your browser. This continues by itself.")
+            _say(f"\n{LINE}\nYOUR TURN: sign in to HyperMemory\n")
+            _say("  Sign in on the page that just opened in your browser.")
+            _say(f"  You don't have to come back here: this continues by itself.\n{LINE}\n")
             help_later = threading.Timer(HELP_AFTER_SECONDS, _say_how_to_go_on, (url,))
             help_later.daemon = True
             help_later.start()

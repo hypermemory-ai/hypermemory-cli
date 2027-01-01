@@ -204,7 +204,7 @@ def test_an_install_leaves_claudes_cloud_alone(computer):
         assert "cloud setup" not in installer.read_text()
 
 
-def test_only_the_sign_in_reads_the_terminal(computer):
+def test_only_the_sign_in_and_the_last_step_read_the_terminal(computer):
     """`curl ... | sh`: the script fills stdin, and a step that read it would swallow the rest."""
     log = _uv_that_installs_hm(computer, signed_in=False)
     hm = computer.parent / "tools" / "hm"
@@ -213,6 +213,7 @@ def test_only_the_sign_in_reads_the_terminal(computer):
     assert code == 0, output
     assert [line for line in log.read_text().splitlines() if line.startswith("terminal")] == [
         "terminal: login",
+        "terminal: next-steps",
     ]
 
 

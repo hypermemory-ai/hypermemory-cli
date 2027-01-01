@@ -10,7 +10,7 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 
-from hypermemory_cli import auth
+from hypermemory_cli import auth, tasks
 from hypermemory_cli.commands import cloud as command
 from hypermemory_cli.main import app
 from hypermemory_cli.setup import cloud, content, doctor
@@ -60,8 +60,17 @@ def test_it_opens_one_page_with_the_request_filled_in(desk):
     assert request == cloud.request()
     assert cloud.setup_lines() in request  # exactly the lines, whatever the encoding does
     assert f"{API}/mcp" in request and cloud.CONNECTORS_PAGE in request
-    assert len(result.stdout.splitlines()) == 1 and "press Send" in result.stdout
+    assert "YOUR TURN: add HyperMemory to Claude's cloud sessions" in result.stdout
+    assert "  1. Press Send on the page that just opened in your browser." in result.stdout
     assert cloud.status() == cloud.OPENED
+
+
+@pytest.mark.parametrize(("answers", "told_why"), [(["y"], False), (["n", ""], True)])
+def test_the_persons_word_makes_it_done(desk, monkeypatch, answers, told_why):
+    monkeypatch.setattr(tasks, "person_is_here", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _question: answers.pop(0))
+    assert ("Why this is needed" in _run().stdout) is told_why
+    assert answers == [] and cloud.status() == cloud.DONE
 
 
 def test_without_a_browser_it_prints_the_request(desk, monkeypatch):

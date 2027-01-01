@@ -16,6 +16,7 @@ from .. import __version__, config, output
 from ..setup import AGENTS, HOOK_AGENTS, SCOPES, manifest
 from ..setup.agents import REGISTRY, titles
 from ..setup.paths import SetupError, hm_config_dir
+from ..tasks import LINE
 from . import app, err
 
 if TYPE_CHECKING:
@@ -298,11 +299,12 @@ def next_steps_command() -> None:
     from ..setup import next_steps
 
     try:
-        for line in next_steps.lines(checked=True):
-            typer.echo(line)
+        result = next_steps.finish(checked=True)
     except (SetupError, OSError) as exc:
         err.print(f"[red]Error:[/red] {escape(str(exc))}", highlight=False)
         raise typer.Exit(1) from None
+    if result is not None:
+        typer.echo(result)
 
 
 def _finish(outcomes: list[_Outcome], *, dry_run: bool) -> None:
@@ -312,8 +314,9 @@ def _finish(outcomes: list[_Outcome], *, dry_run: bool) -> None:
     done = [outcome.agent for outcome in outcomes if outcome.status == "ok"]
     # The installer ends with this itself, after its own check.
     if done and not dry_run and not os.environ.get("HYPERMEMORY_INSTALLER"):
-        for line in next_steps.lines(checked=False):
-            typer.echo(line)
+        result = next_steps.finish(checked=False)
+        if result is not None:
+            typer.echo(result)
     if any(outcome.status == "failed" for outcome in outcomes):
         raise typer.Exit(1)
     if not done:
@@ -445,8 +448,10 @@ def _uninstall_plugins(details: _Details, *, dry_run: bool, yes: bool) -> None:
     if not yes and not _can_ask():
         typer.echo(f"Not removed: {what}. Nobody is here to say so; `hm uninstall --yes` removes it too.")
         return
-    if not yes and not typer.confirm(f"Remove {what} too?", default=True):
-        return
+    if not yes:
+        typer.echo(f"\n{LINE}")  # sets the question apart from what was done
+        if not typer.confirm(f"Remove {what} too?", default=True):
+            return
     problems = [problem for agent, existing in present.items() for problem in _remove_from(agent, existing, details)]
     if problems:
         err.print("[red]Error:[/red] could not be removed: " + escape("; ".join(problems)), highlight=False)

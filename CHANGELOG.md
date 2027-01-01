@@ -4,7 +4,11 @@
 
 ### Changed
 
-- An install leaves nothing to do by hand. It no longer opens the page for Claude's cloud sessions or says that
+- What only you can do is set apart from what `hm` does: a line, numbered steps and a question you answer with y or n.
+  On a no, `hm` says why it is needed and waits until you press Return. This is how you approve the hooks in Codex,
+  trust a project in Claude, and finish `hm cloud setup`. For Codex and Claude, `hm` also looks whether it was done.
+  Signing in looks the same, and continues by itself.
+- An install leaves as little as possible to do by hand. It no longer opens the page for Claude's cloud sessions or says that
   they lack HyperMemory: only you can change your cloud environment. `hm cloud setup` still does it when you want
   it.
 - Nothing tells you to remove the HyperMemory plugin or connector from your Claude account any more. Claude lets no

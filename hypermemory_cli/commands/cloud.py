@@ -12,6 +12,7 @@ from rich.markup import escape
 from .. import auth, output
 from ..setup import cloud
 from ..setup.paths import SetupError
+from ..tasks import Task, hand_over
 from . import _out, app, err
 
 cloud_app = typer.Typer(
@@ -33,8 +34,24 @@ def _open_session() -> bool:
     if auth.browser_unavailable(dict(os.environ)) is not None or not auth._open_browser(link):
         return False
     cloud.remember(cloud.OPENED)
-    typer.echo("Claude's cloud sessions: press Send on the page that just opened, then approve Claude's card.")
+    _hand_over("Press Send on the page that just opened in your browser.")
     return True
+
+
+def _hand_over(first_step: str) -> None:
+    """The person's part. Their word is all hm has: it cannot look into a Claude account."""
+    task = Task(
+        title="add HyperMemory to Claude's cloud sessions",
+        steps=(
+            first_step,
+            "Claude shows a card with a change to your cloud environment. Approve it.",
+            "If Claude says that HyperMemory is not connected yet, follow the link it gives you and connect it.",
+        ),
+        why="Claude lets only you change your cloud environment. Until then its cloud sessions have no memory.",
+    )
+    if hand_over(task):
+        cloud.remember(cloud.DONE)
+        typer.echo("Claude's new cloud sessions have HyperMemory.")
 
 
 @cloud_app.command(
@@ -82,8 +99,8 @@ def setup(
                 }
             )
         elif not _open_session():
-            typer.echo(f"No browser opens here. Start a session at {cloud.SESSION_PAGE} and send this:\n")
-            typer.echo(cloud.request())
+            typer.echo(f"No browser opens here, so this is the text to send:\n\n{cloud.request()}")
+            _hand_over(f"Open {cloud.SESSION_PAGE} on any device and send Claude the text above.")
     except (SetupError, OSError) as exc:
         err.print(f"[red]Error:[/red] {escape(str(exc))}", highlight=False)
         raise typer.Exit(1) from None

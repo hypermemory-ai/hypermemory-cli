@@ -11,7 +11,8 @@
 #        sh install.sh [--verbose] [AGENT...]   agents as in `hm setup`; without one, every agent it finds
 #        sh install.sh [--verbose] --hm-only    only the hm command, no agents
 #
-# It asks no questions: running it is the yes. What it did is a few lines, and everything with --verbose or
+# It asks no permission: running it is the yes. Where only you can do something, such as approving the hooks in
+# Codex, it shows the steps and waits until you are done. What it did is a few lines, and everything with --verbose or
 # when something fails. `hm install --update` runs it again for the agents that are set up.
 # `hm uninstall` removes everything again.
 #
@@ -184,7 +185,12 @@ main() {
     if [ "$1" = "--hm-only" ]; then
         say "The hm command works. \`hm setup all\` sets up every agent it finds."
     else
-        "$bin_dir/hm" next-steps || stop "the result could not be shown; the reason is above."
+        # Also hands over what only the person can do, with a question, so it needs the terminal where there is one.
+        if has_tty; then
+            "$bin_dir/hm" next-steps </dev/tty || stop "the result could not be shown; the reason is above."
+        else
+            "$bin_dir/hm" next-steps || stop "the result could not be shown; the reason is above."
+        fi
     fi
 }
 
