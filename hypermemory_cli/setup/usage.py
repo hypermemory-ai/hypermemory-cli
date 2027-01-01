@@ -92,11 +92,18 @@ def model_calls(entries: list[dict[str, Any]], after: datetime, until: datetime 
 
 
 def _claude_counts(usage: dict[str, Any]) -> dict[str, int]:
-    """Anthropic's counts as hm_tokens takes them; its input is already without the cache."""
+    """Anthropic's counts as hm_tokens takes them: input is all text the model saw for the first time.
+
+    Claude Code writes nearly every new message, file and command result to the cache as it is
+    sent, so Anthropic's own `input_tokens` holds only the few that were not. Both are new input,
+    as in Codex's counts; only what is read again from the cache is cache. Thinking is part of
+    the output and named apart in its details, which logs from before Claude Code wrote them lack.
+    """
     return {
-        "input_tokens": usage.get("input_tokens") or 0,
+        "input_tokens": (usage.get("input_tokens") or 0) + (usage.get("cache_creation_input_tokens") or 0),
         "output_tokens": usage.get("output_tokens") or 0,
-        "cache_tokens": (usage.get("cache_creation_input_tokens") or 0) + (usage.get("cache_read_input_tokens") or 0),
+        "cache_tokens": usage.get("cache_read_input_tokens") or 0,
+        "reasoning_tokens": (usage.get("output_tokens_details") or {}).get("thinking_tokens") or 0,
     }
 
 

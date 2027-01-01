@@ -193,9 +193,10 @@ export function turnUsage(messages) {
   for (const message of messages) {
     const usage = message && message.role === "assistant" ? message.usage : null;
     if (!usage || typeof usage !== "object") continue;
-    const input = Number(usage.input) || 0;
+    // Text written to the cache is new to the model, so it is input; cache is what was read again.
+    const input = (Number(usage.input) || 0) + (Number(usage.cacheWrite) || 0);
     const output = Number(usage.output) || 0;
-    const cache = (Number(usage.cacheRead) || 0) + (Number(usage.cacheWrite) || 0);
+    const cache = Number(usage.cacheRead) || 0;
     if (input + output + cache === 0) continue;
     sum.reported = true;
     sum.input += input;

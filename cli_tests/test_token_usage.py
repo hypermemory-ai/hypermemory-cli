@@ -50,16 +50,23 @@ class Conversation:
         origin = {"kind": "peer", "handback": True, "handbackToolUseId": call}
         self._write(self.path, {"type": "user", "isMeta": True, "origin": origin, "message": {"content": text}})
 
-    def call(self, *parts: dict, model: str = "claude-opus-5-5", tokens=(1, 2, 3, 4), path: Path | None = None) -> None:
-        """One model call, written as one line per content block, each with the whole usage."""
+    def call(
+        self, *parts: dict, model: str = "claude-opus-5-5", tokens=(1, 2, 3, 4), thinking=None, path: Path | None = None
+    ) -> None:
+        """One model call, written as one line per content block, each with the whole usage.
+
+        `thinking` is how much of the output was thinking; None writes the usage of an older
+        Claude Code, which does not say.
+        """
         self.calls += 1
         names = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+        details = {} if thinking is None else {"output_tokens_details": {"thinking_tokens": thinking}}
         for part in parts or ({"type": "text", "text": "Done."},):
             message = {
                 "id": f"msg_{self.calls}",
                 "model": model,
                 "content": [part],
-                "usage": dict(zip(names, tokens, strict=True)),
+                "usage": {**dict(zip(names, tokens, strict=True)), **details},
             }
             self._write(path or self.path, {"type": "assistant", "message": message})
 
@@ -118,14 +125,16 @@ def test_stop_reports_each_model_once_with_exact_counts(conversation, ledger):
     conversation.turn(tokens=(10, 20, 300, 4000))
     conversation.call(model=usage.SYNTHETIC_MODEL, tokens=(9, 9, 9, 9))
     conversation.subagent(model="claude-haiku-5-5", tokens=(1, 2, 3, 4))
-    conversation.call(tokens=(10, 20, 300, 4000))
+    conversation.call(tokens=(10, 20, 300, 4000), thinking=15)
     result = _stop(conversation)
     assert result.stdout.strip() == "" and result.stderr.strip() == ""
 
     haiku, opus = _sent(ledger)
     assert (haiku["model"], opus["model"]) == ("claude-haiku-5-5", "claude-opus-5-5")
-    assert [opus[key] for key in ("input_tokens", "output_tokens", "cache_tokens")] == [30, 60, 12900]
-    assert [haiku[key] for key in ("input_tokens", "output_tokens", "cache_tokens")] == [1, 2, 7]
+    # Text written to the cache is new input; only what was read again is cache.
+    names = ("input_tokens", "output_tokens", "cache_tokens", "reasoning_tokens")
+    assert [opus[key] for key in names] == [930, 60, 12000, 15]
+    assert [haiku[key] for key in names] == [4, 2, 4, 0]
     assert opus["turn_sequence"] == haiku["turn_sequence"] + 1
     for report in (haiku, opus):
         assert report["measurement_quality"] == "client_exact" and report["segments"] == CODING

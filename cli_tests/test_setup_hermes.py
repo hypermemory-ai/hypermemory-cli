@@ -430,7 +430,7 @@ class TestPluginPersistence:
         provider.shutdown()
         report = json.loads(fake_hm.calls()[1][-1])
         assert report["measurement_quality"] == "client_exact"
-        assert (report["input_tokens"], report["output_tokens"], report["cache_tokens"]) == (1200, 80, 420)
+        assert (report["input_tokens"], report["output_tokens"], report["cache_tokens"]) == (1220, 80, 400)
         assert report["total_tokens"] == 1700 and report["reasoning_tokens"] == 5
         assert (report["model"], report["provider"]) == ("m1", "anthropic")
         assert report["segments"] == [{"category": "chatting", "weight": 100}]

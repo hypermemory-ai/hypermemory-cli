@@ -341,18 +341,20 @@ def token_report(record: dict[str, Any], before: dict[str, Any] | None, after: d
     }
     delta = {field: after[field] - before[field] for field in USAGE_FIELDS} if before and after else None
     if delta and all(value >= 0 for value in delta.values()) and delta["input_tokens"] + delta["output_tokens"] > 0:
-        cache = delta["cache_read_tokens"] + delta["cache_write_tokens"]
+        # Text written to the cache is new to the model, so it is input; cache is what was read again.
+        new_input = delta["input_tokens"] + delta["cache_write_tokens"]
+        cache = delta["cache_read_tokens"]
         report.update(
             {
                 "provider": after["billing_provider"] or provider,
                 "model": after["model"] or model,
                 "measurement_quality": "client_exact",
-                "input_tokens": delta["input_tokens"],
+                "input_tokens": new_input,
                 "output_tokens": delta["output_tokens"],
                 "cache_tokens": cache,
                 "cache_accounting": "separate",
                 "reasoning_tokens": delta["reasoning_tokens"],
-                "total_tokens": delta["input_tokens"] + cache + delta["output_tokens"],
+                "total_tokens": new_input + cache + delta["output_tokens"],
             }
         )
         return report

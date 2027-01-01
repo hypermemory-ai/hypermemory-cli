@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.3.19
+
+### Fixed
+
+- Token use of Claude Code: Input now holds everything new the model read, such as your messages, files and command
+  results. Claude Code sends nearly all of it through its cache, so it was counted under Cache and Input showed almost
+  nothing. Cache is now only what was read again. Hermes and OpenClaw count the same way. Use reported before this
+  version keeps its old split; the total is the same.
+- Claude's thinking is reported as Reasoning. It was always counted in Output, but Reasoning stayed 0.
+
 ## 2.3.18
 
 ### Added

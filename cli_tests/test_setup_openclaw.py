@@ -406,7 +406,7 @@ class TestPlugin:
 
     def test_agent_end_records_timeline_and_exact_tokens(self, oc):
         openclaw.install("user", cwd=oc.tmp)
-        usage = {"input": 1200, "output": 50, "cacheRead": 300, "cacheWrite": 0, "totalTokens": 1550}
+        usage = {"input": 1180, "output": 50, "cacheRead": 300, "cacheWrite": 20, "totalTokens": 1550}
         _end_hook(oc, _turn("How do we deploy?", {"type": "text", "text": "Blue/green."}, usage=usage))
         timeline, tokens = _hm_calls(oc)
         assert timeline[:2] == ["--json", "timeline-write"]
